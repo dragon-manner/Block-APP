@@ -197,11 +197,9 @@ function Particles({ kinds }: { kinds: Particle[] }) {
           ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.s);
           ctx.beginPath(); ctx.ellipse(0, 0, p.r, p.r * 0.55, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
         } else {
-          if (p.k === 'fireflies' || p.k === 'sparkles') {
-            ctx.shadowColor = p.c; ctx.shadowBlur = 8;
-          }
+          // No shadowBlur: WebKitGTK (the Linux desktop app) drew a square outline around
+          // every blurred dot.
           ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
-          ctx.shadowBlur = 0;
         }
       }
       ctx.globalAlpha = 1;

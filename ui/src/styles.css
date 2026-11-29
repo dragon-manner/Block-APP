@@ -632,3 +632,6 @@ main { min-width: 0; padding: calc(32px + var(--safe-t)) 36px 64px; }
 .task-wrap { animation: enter .4s var(--ease) both; }
 .save-bar[hidden] { display: none; }
 .grid-2 .wheel { grid-template-columns: 1fr; justify-items: center; }
+/* The sapling's two leaves nod in the wind until the crown takes over. */
+.sprout { transition: opacity 1s ease; }
+.sprout > path { transform-box: fill-box; transform-origin: 50% 100%; animation: sway 3.2s ease-in-out infinite alternate; }

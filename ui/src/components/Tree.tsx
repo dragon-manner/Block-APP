@@ -468,13 +468,26 @@ export function TreeShape({ seed, species, growth = 1, minutes = 25, withered = 
     // A session in progress: branches draw in one after another over the first 60%, then the
     // leaves pop in one by one. Each element animates as it mounts, so a growth tick only
     // moves what's new and the tree visibly builds itself instead of scaling a picture.
-    const woodN = Math.max(1, Math.ceil(Math.min(1, g / 0.6) * d.wood.length));
-    const crownN = Math.ceil(Math.max(0, Math.min(1, (g - 0.3) / 0.7)) * d.crown.length);
-    const k = 0.62 + 0.38 * g;
+    // It starts as a sapling (small, a sprout of leaves at the tip) rather than a full-height
+    // bare pole, which is what a 25-minute session showed for its first ten minutes.
+    const woodN = Math.max(1, Math.ceil(Math.min(1, g / 0.5) * d.wood.length));
+    const crownN = Math.ceil(Math.max(0, Math.min(1, (g - 0.12) / 0.88)) * d.crown.length);
+    const k = 0.38 + 0.62 * Math.min(1, g * 1.15);
+    const tip = (() => {
+      const m = /M[\d.]+ [\d.]+ L([\d.]+) ([\d.]+)/.exec(String((d.wood.find((w) => w.type === 'path' && /^M[\d.]+ [\d.]+ L/.test(String(w.props.d))) as any)?.props.d ?? ''));
+      return m ? { x: Number(m[1]), y: Number(m[2]) } : { x: 50, y: d.cy };
+    })();
+    const sprout = Math.max(0, 1 - crownN / Math.max(1, d.crown.length / 4));
     return (
-      <g transform={`translate(50 92) scale(${k}) translate(-50 -92)`}>
-        <ellipse cx="50" cy="93" rx={20 * s} ry="3" fill="#1C1C1A" opacity=".5" />
+      <g transform={`translate(50 92) scale(${k}) translate(-50 -92)`} class="tree-grow">
+        <ellipse cx="50" cy="93" rx={20 * s} ry="3" fill="#000" opacity=".25" />
         {d.wood.slice(0, woodN).map((el) => cloneElement(el, { class: 'grow-stick', pathLength: 1 }))}
+        {sprout > 0 && (
+          <g class="sprout" opacity={sprout} transform={`translate(${tip.x} ${tip.y})`}>
+            <path d="M0 0 C -9 -2 -11 -10 -3 -11 C -1 -7 0 -4 0 0 Z" fill={spec.pal[0]} />
+            <path d="M0 0 C 9 -3 11 -11 3 -12 C 1 -8 0 -4 0 0 Z" fill={spec.pal[1] ?? spec.pal[0]} />
+          </g>
+        )}
         <g class="sway-crown">
           {d.crown.slice(0, crownN).map((el, i) => <g key={'c' + i} class="grow-leaf" style={{ animationDelay: `${(i % 8) * 0.06}s` }}>{el}</g>)}
         </g>
