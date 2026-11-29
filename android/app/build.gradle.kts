@@ -13,8 +13,8 @@ android {
         applicationId = "com.blockapp.android"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "2.1.1"
+        versionCode = 9
+        versionName = "2.1.2"
     }
 
     buildTypes {
