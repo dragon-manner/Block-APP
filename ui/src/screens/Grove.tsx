@@ -123,7 +123,7 @@ export function Grove() {
         </Panel>
         <Panel title="How trees grow">
           <ul class="rules-list">
-            <li><b>Longer sessions grow bigger trees.</b> Some species only grow from long ones: Cypress and Sakura at 45 minutes, Baobab at an hour, Redwood at 90, the World tree at two hours.</li>
+            <li><b>Longer sessions grow bigger trees.</b> Some species only grow from long ones: Italian cypress and Japanese cherry at 45 minutes, Baobab at an hour, Coast redwood at 90, the Banyan at two hours.</li>
             <li><b>Levelling up unlocks species.</b> Others are seeds you buy with coins.</li>
             <li><b>Pick a species</b> when you start a session, or let the grove choose.</li>
             <li><b>Give up and it withers.</b> The grey stick stays in that week's forest.</li>

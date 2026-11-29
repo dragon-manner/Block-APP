@@ -82,7 +82,7 @@ function Active({ f }: { f: Focus }) {
       <div class="living">
         <Scene
           sky={phase.kind === 'break' ? 'dusk' : skyFor()} weather="clear" width={420} height={300} birds={2}
-          particles={phase.kind === 'break' ? ['petals'] : ['sparkles', 'pollen']}
+          particles={[]}
           label={`Your ${speciesName(s.focusSpecies || 'oak')} is ${Math.round(Math.min(1, growth) * 100)}% grown`}
         >
           <ellipse cx="210" cy="246" rx="150" ry="26" fill="#000" opacity=".2" />

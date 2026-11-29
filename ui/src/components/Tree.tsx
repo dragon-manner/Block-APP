@@ -30,9 +30,11 @@ type Seg = { x1: number; y1: number; x2: number; y2: number; w: number };
 type Tip = { x: number; y: number; d: number };
 
 const NAMES: Record<string, string> = {
-  oak: 'Oak', pine: 'Pine', blossom: 'Blossom', maple: 'Maple', willow: 'Willow', birch: 'Birch', bamboo: 'Bamboo',
-  cypress: 'Cypress', spruce: 'Snow spruce', sakura: 'Sakura', ginkgo: 'Ginkgo', baobab: 'Baobab', redwood: 'Redwood',
-  worldtree: 'World tree', cactus: 'Cactus', palm: 'Palm', olive: 'Olive', jacaranda: 'Jacaranda', bonsai: 'Bonsai',
+  oak: 'English oak', pine: 'Scots pine', blossom: 'Magnolia', maple: 'Sugar maple', mango: 'Mango', willow: 'Weeping willow',
+  birch: 'Silver birch', neem: 'Neem', bamboo: 'Moso bamboo', cypress: 'Italian cypress', spruce: 'Norway spruce',
+  peepal: 'Peepal', sakura: 'Japanese cherry', gulmohar: 'Gulmohar', ginkgo: 'Ginkgo', baobab: 'Baobab',
+  redwood: 'Coast redwood', worldtree: 'Banyan', cactus: 'Saguaro cactus', palm: 'Coconut palm', mangrove: 'Mangrove',
+  olive: 'Olive', jacaranda: 'Jacaranda', bonsai: 'Juniper bonsai',
 };
 const LEGACY = ['oak', 'pine', 'blossom', 'maple', 'willow'];
 
@@ -94,6 +96,66 @@ const avgY = (tips: Tip[]) => tips.reduce((a, t) => a + t.y, 0) / Math.max(1, ti
 // ---- Species ---------------------------------------------------------------------------------
 
 const DRAW: Record<string, { pal: string[]; draw: (c: Ctx) => Drawn }> = {
+  mango: {
+    pal: ['#4C9A3C', '#2E6B2A', '#F5A623'],
+    draw: (c) => {
+      const b = branches(c, { len: 22 * c.s, w: 5.4 * c.s, depth: 4, spread: 28 });
+      const crown = clusters(c, b.tips, 11, { flat: 0.85 });
+      // Mangoes hang below the leaves on thin stalks.
+      b.tips.forEach((t, i) => i % 3 === 0 && crown.push(
+        <g key={'mg' + i}>
+          <line x1={t.x} y1={t.y + 4} x2={t.x + 1} y2={t.y + 9} stroke="#3B5A26" stroke-width=".7" />
+          <ellipse cx={t.x + 1.4} cy={t.y + 11} rx={2.2 * c.s} ry={3 * c.s} fill={c.pal[2]} />
+        </g>,
+      ));
+      return { wood: sticks(b.segs, '#6B5442'), crown, cy: avgY(b.tips) };
+    },
+  },
+  neem: {
+    pal: ['#8FCB5A', '#5E9E3A', '#B8E08A'],
+    draw: (c) => {
+      // Feathery: many small leaflet clusters on a wide, open frame.
+      const b = branches(c, { len: 24 * c.s, w: 4.6 * c.s, depth: 4, spread: 30, n: 3, shrink: 0.64 });
+      return { wood: sticks(b.segs, '#7D6E62'), crown: clusters(c, b.tips, 6.2), cy: avgY(b.tips) };
+    },
+  },
+  peepal: {
+    pal: ['#6CC04A', '#3F8F2F', '#A6DE7C'],
+    draw: (c) => {
+      const b = branches(c, { len: 24 * c.s, w: 5.2 * c.s, depth: 4, spread: 32 });
+      const crown = clusters(c, b.tips, 9.5);
+      // Its heart-shaped leaves with the long drip tip, a few hanging off the crown's edge.
+      b.tips.forEach((t, i) => i % 3 === 0 && crown.push(
+        <path key={'h' + i} d={`M${t.x} ${t.y + 6} c -3 -3 -3 -6 0 -5 c 3 -1 3 2 0 5 l 0 3`} fill={c.pal[2]} stroke={c.pal[1]} stroke-width=".4" />,
+      ));
+      return { wood: sticks(b.segs, '#8A7A68'), crown, cy: avgY(b.tips) };
+    },
+  },
+  gulmohar: {
+    pal: ['#F04A2A', '#B8321C', '#FF9A4C'],
+    draw: (c) => {
+      // Flame of the forest: a wide umbrella of red-orange flowers over feathery green.
+      const b = branches(c, { len: 20 * c.s, w: 4.6 * c.s, depth: 4, spread: 42, shrink: 0.72 });
+      const crown = clusters(c, b.tips, 8.5, { flat: 0.55, pal: ['#6FAE48', '#4A8A33'] });
+      crown.push(...clusters(c, b.tips.filter((_, i) => i % 2 === 0), 6.5, { flat: 0.6 }).map((el, i) => <g key={'gf' + i} transform="translate(0 -3)">{el}</g>));
+      return { wood: sticks(b.segs, '#5E4A3C'), crown, cy: avgY(b.tips) };
+    },
+  },
+  mangrove: {
+    pal: ['#4E9E63', '#2F7045', '#7CC28E'],
+    draw: (c) => {
+      const s = c.s;
+      const wood: JSX.Element[] = [<ellipse key="water" cx="50" cy="92" rx={26 * s} ry="3.5" fill="#3E7FB8" opacity=".85" />];
+      // Prop roots arch out of the water and meet the trunk well above it.
+      for (let i = -3; i <= 3; i++) {
+        if (i === 0) continue;
+        wood.push(<path key={'pr' + i} d={`M${50 + i * 6 * s} 92 Q ${50 + i * 4 * s} ${92 - 14 * s} 50 ${92 - 18 * s}`} stroke="#6B5844" stroke-width={1.6 * s} fill="none" stroke-linecap="round" />);
+      }
+      const b = branches(c, { y: 92 - 16 * s, len: 18 * s, w: 4 * s, depth: 3, spread: 34, n: 3 });
+      wood.push(...sticks(b.segs, '#6B5844'));
+      return { wood, crown: clusters(c, b.tips, 8.5, { flat: 0.8 }), cy: avgY(b.tips) };
+    },
+  },
   oak: {
     pal: ['#7CC05A', '#4E8F3A', '#A9DB7E'],
     draw: (c) => {
@@ -262,6 +324,11 @@ const DRAW: Record<string, { pal: string[]; draw: (c: Ctx) => Drawn }> = {
       }
       const b = branches(c, { len: 26 * s, w: 8 * s, depth: 4, spread: 30, n: 3, shrink: 0.62 });
       wood.push(...sticks(b.segs, '#6B5643'));
+      // The banyan's aerial roots: thin prop roots dropping from the branches to the ground.
+      b.segs.filter((g, i) => i > 0 && g.w > 2 * s && i % 2 === 0).forEach((g, i) => {
+        const x = (g.x1 + g.x2) / 2;
+        wood.push(<path key={'ar' + i} d={`M${x} ${(g.y1 + g.y2) / 2} L ${x + (i % 2 ? 1 : -1)} 91`} stroke="#8A7458" stroke-width={0.9 * s} fill="none" />);
+      });
       const crown = clusters(c, b.tips, 9);
       b.tips.forEach((t, i) => i % 3 === 1 && crown.push(<circle key={'fr' + i} cx={t.x + 2} cy={t.y + 2} r={1.8 * s} fill="#FFD15C" />));
       return { wood, crown, cy: avgY(b.tips) };

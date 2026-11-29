@@ -128,11 +128,11 @@ export function Scene({ sky, weather, width = 400, height = 240, children, label
   );
 }
 
-function defaultParticles(sky: Sky, weather: Weather): Particle[] {
+// Only weather falls. Decorative sparkles, pollen and fireflies read as visual noise and were
+// taken out on request; the kinds stay available for a caller that asks for one explicitly.
+function defaultParticles(_sky: Sky, weather: Weather): Particle[] {
   if (weather === 'rain' || weather === 'storm') return ['rain'];
   if (weather === 'snow') return ['snow'];
-  if (sky === 'night') return ['fireflies'];
-  if (weather === 'clear') return ['pollen'];
   return [];
 }
 

@@ -36,26 +36,33 @@ type Species struct {
 	Owned  bool   `json:"owned"`
 }
 
+// Real trees with their real names. IDs never change: they're stored in sessions.species and
+// in shop:seed:<id> ledger rows, so "worldtree" stays the id of what is now the Banyan.
 var speciesList = []Species{
-	{ID: "oak", Name: "Oak", Level: 1},
-	{ID: "pine", Name: "Pine", Level: 1},
-	{ID: "blossom", Name: "Blossom", Level: 1},
-	{ID: "maple", Name: "Maple", Level: 2},
-	{ID: "willow", Name: "Willow", Level: 3},
-	{ID: "birch", Name: "Birch", Level: 4},
-	{ID: "bamboo", Name: "Bamboo", Level: 5},
-	{ID: "cypress", Name: "Cypress", Level: 6, MinMin: 45},
-	{ID: "spruce", Name: "Snow spruce", Level: 7},
-	{ID: "sakura", Name: "Sakura", Level: 9, MinMin: 45},
+	{ID: "oak", Name: "English oak", Level: 1},
+	{ID: "pine", Name: "Scots pine", Level: 1},
+	{ID: "blossom", Name: "Magnolia", Level: 1},
+	{ID: "maple", Name: "Sugar maple", Level: 2},
+	{ID: "mango", Name: "Mango", Level: 3},
+	{ID: "willow", Name: "Weeping willow", Level: 3},
+	{ID: "birch", Name: "Silver birch", Level: 4},
+	{ID: "neem", Name: "Neem", Level: 5},
+	{ID: "bamboo", Name: "Moso bamboo", Level: 5},
+	{ID: "cypress", Name: "Italian cypress", Level: 6, MinMin: 45},
+	{ID: "spruce", Name: "Norway spruce", Level: 7},
+	{ID: "peepal", Name: "Peepal", Level: 8},
+	{ID: "sakura", Name: "Japanese cherry", Level: 9, MinMin: 45},
+	{ID: "gulmohar", Name: "Gulmohar", Level: 10},
 	{ID: "ginkgo", Name: "Ginkgo", Level: 11},
 	{ID: "baobab", Name: "Baobab", Level: 12, MinMin: 60},
-	{ID: "redwood", Name: "Redwood", Level: 14, MinMin: 90},
-	{ID: "worldtree", Name: "World tree", Level: 18, MinMin: 120},
-	{ID: "cactus", Name: "Cactus", Price: 80},
-	{ID: "palm", Name: "Palm", Price: 150},
+	{ID: "redwood", Name: "Coast redwood", Level: 14, MinMin: 90},
+	{ID: "worldtree", Name: "Banyan", Level: 18, MinMin: 120},
+	{ID: "cactus", Name: "Saguaro cactus", Price: 80},
+	{ID: "palm", Name: "Coconut palm", Price: 150},
+	{ID: "mangrove", Name: "Mangrove", Price: 200},
 	{ID: "olive", Name: "Olive", Price: 220},
 	{ID: "jacaranda", Name: "Jacaranda", Price: 300},
-	{ID: "bonsai", Name: "Bonsai", Price: 450},
+	{ID: "bonsai", Name: "Juniper bonsai", Price: 450},
 }
 
 func (s *Server) species(u *User, level int) []Species {
