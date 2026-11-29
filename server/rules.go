@@ -30,6 +30,13 @@ type Penalties struct {
 	Lockdown     bool `json:"lockdown"` // overdue task locks distracting apps everywhere until paid off
 	GiveUpCoins  int  `json:"giveUpCoins"`
 	GiveUpReels  int  `json:"giveUpReels"`
+	// A missed daily focus goal used to cost nothing, so the goal was only a suggestion.
+	MissedGoalCoins int  `json:"missedGoalCoins"`
+	MissedGoalReels int  `json:"missedGoalReels"` // off the next day's reel allowance
+	GoalLockdown    bool `json:"goalLockdown"`    // a missed goal locks distractions until worked off
+	// Escalate: each repeat offence within 7 days costs one more multiple (x2, then x3).
+	Escalate   bool `json:"escalate"`
+	BreaksLost int  `json:"breaksLost"` // earned break minutes forfeited per offence
 }
 
 type Taper struct {
@@ -52,10 +59,13 @@ type Rules struct {
 
 func defaultRules() Rules {
 	return Rules{
-		AppLimits:         []AppLimit{},
-		Quiet:             Quiet{From: "23:30", To: "07:00", BlockReels: true, Categories: []string{"social", "video"}},
-		FocusCategories:   []string{"social", "video", "games", "news", "shopping"},
-		Penalties:         Penalties{OverdueReels: 5, OverdueCoins: 15, Lockdown: true, GiveUpCoins: 10, GiveUpReels: 3},
+		AppLimits:       []AppLimit{},
+		Quiet:           Quiet{From: "23:30", To: "07:00", BlockReels: true, Categories: []string{"social", "video"}},
+		FocusCategories: []string{"social", "video", "games", "news", "shopping"},
+		Penalties: Penalties{
+			OverdueReels: 5, OverdueCoins: 15, Lockdown: true, GiveUpCoins: 10, GiveUpReels: 3,
+			MissedGoalCoins: 20, MissedGoalReels: 5, GoalLockdown: false, Escalate: true, BreaksLost: 10,
+		},
 		CategoryOverrides: map[string]string{},
 		DailyFocusGoal:    100,
 	}
@@ -111,6 +121,9 @@ func (r *Rules) normalize() {
 	clamp(&r.Penalties.OverdueCoins, 0, 1000)
 	clamp(&r.Penalties.GiveUpCoins, 0, 1000)
 	clamp(&r.Penalties.GiveUpReels, 0, 100)
+	clamp(&r.Penalties.MissedGoalCoins, 0, 1000)
+	clamp(&r.Penalties.MissedGoalReels, 0, 100)
+	clamp(&r.Penalties.BreaksLost, 0, breakBankCap)
 	clamp(&r.Taper.WeeklyDrop, 0, 90)
 	clamp(&r.DailyFocusGoal, 0, 1440)
 }
@@ -178,6 +191,18 @@ func tighten(cur, req Rules, distracting map[string]bool) (eff Rules, pending bo
 	p.GiveUpCoins = max(cur.Penalties.GiveUpCoins, req.Penalties.GiveUpCoins)
 	p.GiveUpReels = max(cur.Penalties.GiveUpReels, req.Penalties.GiveUpReels)
 	p.Lockdown = cur.Penalties.Lockdown || req.Penalties.Lockdown
+	p.MissedGoalCoins = max(cur.Penalties.MissedGoalCoins, req.Penalties.MissedGoalCoins)
+	p.MissedGoalReels = max(cur.Penalties.MissedGoalReels, req.Penalties.MissedGoalReels)
+	p.GoalLockdown = cur.Penalties.GoalLockdown || req.Penalties.GoalLockdown
+	p.Escalate = cur.Penalties.Escalate || req.Penalties.Escalate
+	p.BreaksLost = max(cur.Penalties.BreaksLost, req.Penalties.BreaksLost)
+
+	// Lowering the focus goal shrinks what a missed goal is judged against, so with a goal
+	// penalty in force it waits like any other loosening. Without one it is only a target.
+	if (cur.Penalties.MissedGoalCoins > 0 || cur.Penalties.MissedGoalReels > 0 || cur.Penalties.GoalLockdown) &&
+		cur.DailyFocusGoal > req.DailyFocusGoal {
+		eff.DailyFocusGoal = cur.DailyFocusGoal
+	}
 
 	if cur.Taper.Enabled {
 		if !req.Taper.Enabled || req.Taper.Goal > cur.Taper.Goal || req.Taper.WeeklyDrop < cur.Taper.WeeklyDrop {

@@ -20,7 +20,16 @@ Single-user personal tool: no test suite. Verification is manual (see "Verifying
   WebSocket push (`coder/websocket`), HTTPS via `autocert`. Runs on a 1GB VPS; keep it lean.
   `embed/` holds copies of the built UI and catalog (`make sync`).
 - `ui/` — the one UI (Preact + TS + Vite), used by the web dashboard, the desktop app and the
-  Android WebView. Platform differences go through `src/bridge.ts` only.
+  Android WebView. Platform differences go through `src/bridge.ts` only. Look: deep ink-blue
+  surfaces, a hue per page (`main[data-route]` → `--accent`), the validated dataviz palette for
+  categories (`lib.ts` `catInk`, fixed slot per category) and soft tints for devices. Charts are
+  hand-drawn in `components/charts.tsx` (no chart library). Illustrations live in
+  `components/Scene.tsx` (sky by time of day, weather, clouds, birds, canvas particles,
+  critters), `Forest.tsx` and `Tree.tsx` (19 species; `live` mode draws a session's tree in
+  branch by branch). Every looping animation must sit inside an aria-hidden SVG or a canvas: a
+  forever-moving node in the accessibility tree keeps the WebView reporting layout changes to
+  every accessibility service on the phone, Keel's own included (verify with
+  `adb shell uiautomator events` on an idle screen).
 - `desktop/` — Tauri 2 app (Rust in `src-tauri/src`): `tracker.rs` (active window per desktop),
   `engine.rs` (accounting + verdicts), `sync.rs`, `ext.rs` (localhost bridge for the extension),
   `model.rs` (enforcement contract + verdict logic).
@@ -44,6 +53,7 @@ make sync                      # build ui/ and copy it + the catalog into every 
 make server                    # → dist/keel-server (embeds the UI)
 ./dist/keel-server -addr :8080 -db keel.db [-open-signup]
 ./deploy/deploy.sh             # build for linux/amd64 and install on root@89.124.4.220
+./deploy/release.sh 2.1.0 "notes"  # bump versions, build + sign the APK here, tag, push, publish
 cd ui && npm run build         # type-check + build the UI
 cd desktop/src-tauri && cargo check / cargo build --release   # needs desktop/dist (make sync)
 cd desktop && npx tauri build  # installers
@@ -63,6 +73,17 @@ them and every bridge call silently fails in release only.
 settings only move together, and only with a Room upgrade — KSP 2.3+ deletes the KSP1 backend
 outright, so bumping KSP alone hard-fails at configuration time. The `Language version 1.9 is
 deprecated` warning on every build comes from this backend and is expected.
+
+**In-app updates (Android).** `sync/Updater` reads this repo's latest GitHub release; a tag
+newer than `versionName` with an `.apk` asset shows as a banner in the shared UI
+(`UpdateBanner.tsx`, via `KeelBridge.action("update" | "checkUpdate" | "installUpdate")`). One
+tap streams the APK into a `PackageInstaller` session; `UpdateReceiver` starts the system's
+confirm screen (first time only on Android 12+, once Keel is its own installer of record). The
+release APK must come from `deploy/release.sh` on the dev machine: only an APK signed with the
+installed app's key can update it, and CI's key is a throwaway. Tier 1 doesn't touch the
+installer's install screens or "Install unknown apps" (no uninstall class or tamper word), and
+any new Tier 1 hint must keep it that way or updates silently stop. The tag and `versionName`
+must agree (the script sets both).
 
 There are no unit or instrumentation tests, so there is no test command and nothing to run a
 single test against. Do not claim a change is "tested" — say what was built and what still needs
@@ -96,6 +117,25 @@ distracting categories are blocked everywhere until the task is done or a ≥25-
 clears the debt. Give-up after the 10s grace withers the tree and costs coins + reels. The day is
 settled by `rollover` (clean day → coins + streak; freezes protect streaks; a day no device
 reported is `nodata` and neutral). Shop items never switch a limit off.
+
+**Earned breaks, quests, species** (`server/rewards.go`). Focus (25 min → 5), on-time tasks,
+the focus goal, clean days and quests pay break minutes into a bank (`ledger.brk`, capped at
+`breakBankCap`; `addLedgerB` clamps so `SUM(brk)` never goes negative). `POST /api/break` spends
+them by extending `days.pass_until`, the same field the old 60-coin breather set, so `Enforce`
+is unchanged: a break pauses per-target app limits only, never focus, lockdown, quiet hours or
+reels, and is capped per day. Task break minutes pay once per task ever (undo-redo farm). Daily
+and weekly quests (Monday weeks, `weekStart`) are claimed once via `quest:<id>` ledger rows.
+Tree species live in `sessions.species`, picked at focus start (`pickSpecies`) from what the
+level or a `shop:seed:<id>` purchase unlocked; it is display-only and stays out of `Enforce`
+(`state.focusSpecies`). The drawings are in `ui/src/components/Tree.tsx`; `''` = legacy seed map.
+
+**Penalties escalate.** `offenceMult` multiplies coins and reels by 1 + offences in the last 7
+days (overdue, gave-up, missed-goal; max ×3) when `penalties.escalate`. Every offence also
+forfeits `breaksLost` banked minutes. Settling a day under `dailyFocusGoal` makes it not clean,
+charges `missedGoal*` (reels land on the next day), and with `goalLockdown` inserts a debt task
+(`tasks.kind='goal'`, penalized from birth) that locks distracting categories until a 25-minute
+session clears it (`clearDebt` also closes it). A goal debt can't be ticked done, moved or
+deleted. With a goal penalty in force, lowering the goal is a loosening and waits for tomorrow.
 
 **Android: Policy is the source of truth for enforcement.** `KeelSync` (owned by
 `BlockApplication`) reports usage every 30s, pushes reel totals within ~400ms, listens on the

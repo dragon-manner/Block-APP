@@ -2,7 +2,10 @@
 
 export type AppLimit = { target: string; minutes: number };
 export type Quiet = { enabled: boolean; from: string; to: string; blockReels: boolean; categories: string[] };
-export type Penalties = { overdueReels: number; overdueCoins: number; lockdown: boolean; giveUpCoins: number; giveUpReels: number };
+export type Penalties = {
+  overdueReels: number; overdueCoins: number; lockdown: boolean; giveUpCoins: number; giveUpReels: number;
+  missedGoalCoins: number; missedGoalReels: number; goalLockdown: boolean; escalate: boolean; breaksLost: number;
+};
 export type Taper = { enabled: boolean; goal: number; weeklyDrop: number; started: string };
 export type Rules = {
   reelLimit: number | null;
@@ -43,10 +46,16 @@ export type DaySummary = {
 export type Task = {
   id: number; title: string; notes: string; due: number; est: number; focusMin: number;
   status: 'open' | 'done'; created: number; doneAt: number; penalized: boolean; debtCleared: boolean;
+  kind: '' | 'goal';
 };
 
-export type Wallet = { coins: number; xp: number; level: number; levelFloor: number; levelNext: number; streak: number; bestStreak: number; freezes: number };
-export type ShopItem = { id: string; name: string; desc: string; price: number; left: number; disabled: string };
+export type Wallet = {
+  coins: number; xp: number; level: number; levelFloor: number; levelNext: number; streak: number; bestStreak: number; freezes: number;
+  breaks: number; breakCap: number; breakToday: number; breakDaily: number; offences: number;
+};
+export type Quest = { id: string; kind: 'daily' | 'weekly'; title: string; progress: number; goal: number; coins: number; breaks: number; claimed: boolean };
+export type Species = { id: string; name: string; minMin: number; level: number; price: number; owned: boolean };
+export type ShopItem = { id: string; name: string; desc: string; price: number; left: number; disabled: string; kind: 'seed' | 'protect' | 'extra' };
 export type Device = { id: number; name: string; platform: string; lastSeen: number; status: any; online: boolean };
 
 export type State = {
@@ -60,11 +69,14 @@ export type State = {
   tasks: Task[];
   wallet: Wallet;
   shop: ShopItem[];
+  quests: Quest[];
+  species: Species[];
+  focusSpecies: string;
   devices: Device[];
   stats: { sessions: number; focusMinutes: number; tasksDone: number; withered: number; focusGoal: number };
 };
 
-export type SessionRow = { id: number; mode: string; label: string; taskId: number; started: number; ended: number; minutes: number; status: 'completed' | 'abandoned'; seed: number; reason: string };
+export type SessionRow = { id: number; mode: string; label: string; taskId: number; started: number; ended: number; minutes: number; status: 'completed' | 'abandoned'; seed: number; reason: string; species: string };
 
 export type Category = { id: string; name: string; distracting: boolean };
 export type Target = { id: string; name: string; category: string; reels?: boolean; android: string[]; domains: string[]; desktop: string[] };

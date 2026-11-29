@@ -92,7 +92,30 @@ func openDB(path string) (*sql.DB, error) {
 	if _, err := db.Exec(schema); err != nil {
 		return nil, err
 	}
+	// Columns added after 2.0. CREATE TABLE IF NOT EXISTS never alters an existing table, so a
+	// server upgraded in place would otherwise fail every query that names them.
+	for _, c := range [][3]string{
+		{"ledger", "brk", "INTEGER NOT NULL DEFAULT 0"},     // earned break minutes, +/-
+		{"sessions", "species", "TEXT NOT NULL DEFAULT ''"}, // '' = legacy, drawn from the seed
+		{"tasks", "kind", "TEXT NOT NULL DEFAULT ''"},       // 'goal' = a missed focus goal's debt
+	} {
+		if err := addColumn(db, c[0], c[1], c[2]); err != nil {
+			return nil, err
+		}
+	}
 	return db, nil
+}
+
+func addColumn(db *sql.DB, table, col, def string) error {
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?`, table, col).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	_, err := db.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, col, def))
+	return err
 }
 
 func nowMs() int64 { return time.Now().UnixMilli() }

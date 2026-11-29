@@ -41,7 +41,7 @@ type apiErr struct {
 
 func (e apiErr) Error() string { return e.msg }
 
-func bad(msg string) error      { return apiErr{400, msg} }
+func bad(msg string) error       { return apiErr{400, msg} }
 func forbidden(msg string) error { return apiErr{403, msg} }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -128,6 +128,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/history", s.auth(s.history))
 	mux.HandleFunc("GET /api/day", s.auth(s.dayDetail))
 	mux.HandleFunc("GET /api/grove", s.auth(s.grove))
+	mux.HandleFunc("GET /api/target", s.auth(s.targetDetail))
 	mux.HandleFunc("GET /api/ledger", s.auth(s.ledger))
 	mux.HandleFunc("POST /api/focus", s.auth(s.focusStart))
 	mux.HandleFunc("POST /api/focus/{id}/giveup", s.auth(s.focusGiveUp))
@@ -137,6 +138,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/tasks/{id}", s.auth(s.patchTask))
 	mux.HandleFunc("DELETE /api/tasks/{id}", s.auth(s.deleteTask))
 	mux.HandleFunc("POST /api/shop", s.auth(s.buy))
+	mux.HandleFunc("POST /api/break", s.auth(s.takeBreak))
+	mux.HandleFunc("POST /api/quests/{id}/claim", s.auth(s.claimQuest))
 	mux.HandleFunc("GET /api/devices", s.auth(s.devices))
 	mux.HandleFunc("PATCH /api/devices/{id}", s.auth(s.patchDevice))
 	mux.HandleFunc("DELETE /api/devices/{id}", s.auth(s.deleteDevice))
@@ -377,10 +380,11 @@ type Task struct {
 	DoneAt      int64  `json:"doneAt"`
 	Penalized   bool   `json:"penalized"`
 	DebtCleared bool   `json:"debtCleared"`
+	Kind        string `json:"kind"` // '' | goal (a missed focus goal's debt)
 }
 
 func (s *Server) tasks(userID int64, all bool) []Task {
-	q := `SELECT id, title, notes, due, est, focus_min, status, created, done_at, penalized, debt_cleared FROM tasks WHERE user_id=?`
+	q := `SELECT id, title, notes, due, est, focus_min, status, created, done_at, penalized, debt_cleared, kind FROM tasks WHERE user_id=?`
 	if !all {
 		q += ` AND (status='open' OR done_at>?)`
 	} else {
@@ -402,7 +406,7 @@ func (s *Server) tasks(userID int64, all bool) []Task {
 	for rows.Next() {
 		var t Task
 		var p, dc int
-		_ = rows.Scan(&t.ID, &t.Title, &t.Notes, &t.Due, &t.Est, &t.FocusMin, &t.Status, &t.Created, &t.DoneAt, &p, &dc)
+		_ = rows.Scan(&t.ID, &t.Title, &t.Notes, &t.Due, &t.Est, &t.FocusMin, &t.Status, &t.Created, &t.DoneAt, &p, &dc, &t.Kind)
 		t.Penalized, t.DebtCleared = p == 1, dc == 1
 		out = append(out, t)
 	}
@@ -451,6 +455,11 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request, a authed) (any, e
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE user_id=? AND status='done'`, u.ID).Scan(&tasksDone)
 	var withered int
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE user_id=? AND status='abandoned'`, u.ID).Scan(&withered)
+	wallet := s.wallet(u)
+	focusSpecies := ""
+	if e.Focus != nil {
+		_ = s.db.QueryRow(`SELECT species FROM sessions WHERE id=?`, e.Focus.ID).Scan(&focusSpecies)
+	}
 	return map[string]any{
 		"user":        map[string]any{"id": u.ID, "email": u.Email, "tz": u.TZ},
 		"deviceId":    a.DeviceID,
@@ -460,9 +469,13 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request, a authed) (any, e
 		"enforce":     e,
 		"today":       s.daySummary(u, e.Date, true),
 		"tasks":       s.tasks(u.ID, false),
-		"wallet":      s.wallet(u),
+		"wallet":      wallet,
 		"shop":        s.shop(u, e),
-		"devices":     s.deviceList(u.ID),
+		"quests":      s.quests(u),
+		"species":     s.species(u, wallet.Level),
+		// Display only, so it stays out of Enforce: no device enforces anything by species.
+		"focusSpecies": focusSpecies,
+		"devices":      s.deviceList(u.ID),
 		"stats": map[string]any{
 			"sessions": sessions, "focusMinutes": minutes, "tasksDone": tasksDone, "withered": withered,
 			"focusGoal": u.Rules.DailyFocusGoal,
@@ -669,6 +682,70 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, a authed) (any,
 	return map[string]any{"days": out, "apps": apps, "devices": s.deviceList(u.ID)}, nil
 }
 
+// targetDetail is one app or site over a period, for the Insights drill-down: time per day
+// and per device, opens and reels. Keel records time and counts, never what was on screen.
+func (s *Server) targetDetail(w http.ResponseWriter, r *http.Request, a authed) (any, error) {
+	u, err := s.loadUser(a.UserID)
+	if err != nil {
+		return nil, err
+	}
+	target := r.URL.Query().Get("target")
+	if target == "" {
+		return nil, bad("target is required")
+	}
+	days, _ := strconv.Atoi(r.URL.Query().Get("days"))
+	if days <= 0 || days > 366 {
+		days = 30
+	}
+	today := u.today()
+	from := addDays(today, -(days - 1))
+	type dayRow struct {
+		Date     string         `json:"date"`
+		Seconds  int            `json:"seconds"`
+		Opens    int            `json:"opens"`
+		Reels    int            `json:"reels"`
+		ByDevice map[string]int `json:"byDevice"`
+	}
+	idx := map[string]int{}
+	out := []dayRow{}
+	for d := from; d <= today; d = addDays(d, 1) {
+		idx[d] = len(out)
+		out = append(out, dayRow{Date: d, ByDevice: map[string]int{}})
+	}
+	byDevice := map[string]int{}
+	name := ""
+	var total, opens, reels int
+	rows, err := s.db.Query(`SELECT date, device_id, name, seconds, opens, reels FROM usage WHERE user_id=? AND target=? AND date>=? AND date<=?`, u.ID, target, from, today)
+	if err == nil {
+		for rows.Next() {
+			var d, n string
+			var dev int64
+			var sec, op, rl int
+			_ = rows.Scan(&d, &dev, &n, &sec, &op, &rl)
+			ds := strconv.FormatInt(dev, 10)
+			if i, ok := idx[d]; ok {
+				out[i].Seconds += sec
+				out[i].Opens += op
+				out[i].Reels += rl
+				out[i].ByDevice[ds] += sec
+			}
+			byDevice[ds] += sec
+			total, opens, reels = total+sec, opens+op, reels+rl
+			if n != "" {
+				name = n
+			}
+		}
+		rows.Close()
+	}
+	var limit any
+	for _, l := range u.Rules.AppLimits {
+		if l.Target == target {
+			limit = l.Minutes
+		}
+	}
+	return map[string]any{"target": target, "name": name, "days": out, "byDevice": byDevice, "seconds": total, "opens": opens, "reels": reels, "limit": limit}, nil
+}
+
 func (s *Server) dayDetail(w http.ResponseWriter, r *http.Request, a authed) (any, error) {
 	u, err := s.loadUser(a.UserID)
 	if err != nil {
@@ -692,11 +769,12 @@ type SessionRow struct {
 	Status  string `json:"status"`
 	Seed    int64  `json:"seed"`
 	Reason  string `json:"reason"`
+	Species string `json:"species"`
 }
 
 func (s *Server) sessionsBetween(userID, from, to int64) []SessionRow {
 	out := []SessionRow{}
-	rows, err := s.db.Query(`SELECT id, mode, label, task_id, started, ended, work_min*cycles, status, seed, reason FROM sessions
+	rows, err := s.db.Query(`SELECT id, mode, label, task_id, started, ended, work_min*cycles, status, seed, reason, species FROM sessions
 		WHERE user_id=? AND started>=? AND started<? AND status IN ('completed','abandoned') ORDER BY started`, userID, from, to)
 	if err != nil {
 		return out
@@ -704,7 +782,7 @@ func (s *Server) sessionsBetween(userID, from, to int64) []SessionRow {
 	defer rows.Close()
 	for rows.Next() {
 		var x SessionRow
-		_ = rows.Scan(&x.ID, &x.Mode, &x.Label, &x.TaskID, &x.Started, &x.Ended, &x.Minutes, &x.Status, &x.Seed, &x.Reason)
+		_ = rows.Scan(&x.ID, &x.Mode, &x.Label, &x.TaskID, &x.Started, &x.Ended, &x.Minutes, &x.Status, &x.Seed, &x.Reason, &x.Species)
 		out = append(out, x)
 	}
 	return out
@@ -725,17 +803,17 @@ func (s *Server) grove(w http.ResponseWriter, r *http.Request, a authed) (any, e
 
 func (s *Server) ledger(w http.ResponseWriter, r *http.Request, a authed) (any, error) {
 	out := []map[string]any{}
-	rows, err := s.db.Query(`SELECT ts, coins, xp, reason, ref FROM ledger WHERE user_id=? ORDER BY id DESC LIMIT 100`, a.UserID)
+	rows, err := s.db.Query(`SELECT ts, coins, xp, brk, reason, ref FROM ledger WHERE user_id=? ORDER BY id DESC LIMIT 100`, a.UserID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var ts int64
-		var c, x int
+		var c, x, b int
 		var reason, ref string
-		_ = rows.Scan(&ts, &c, &x, &reason, &ref)
-		out = append(out, map[string]any{"ts": ts, "coins": c, "xp": x, "reason": reason, "ref": ref})
+		_ = rows.Scan(&ts, &c, &x, &b, &reason, &ref)
+		out = append(out, map[string]any{"ts": ts, "coins": c, "xp": x, "breaks": b, "reason": reason, "ref": ref})
 	}
 	return map[string]any{"entries": out}, nil
 }
@@ -752,6 +830,7 @@ type focusReq struct {
 	TaskID     int64    `json:"taskId"`
 	Label      string   `json:"label"`
 	Categories []string `json:"categories"`
+	Species    string   `json:"species"`
 }
 
 func (s *Server) focusStart(w http.ResponseWriter, r *http.Request, a authed) (any, error) {
@@ -800,8 +879,10 @@ func (s *Server) focusStart(w http.ResponseWriter, r *http.Request, a authed) (a
 	if f.Strict {
 		strict = 1
 	}
-	_, err = s.db.Exec(`INSERT INTO sessions(user_id, device_id, mode, label, task_id, started, ends, work_min, break_min, cycles, strict, categories, seed)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, u.ID, a.DeviceID, f.Mode, label, req.TaskID, f.Started, f.Ends, f.WorkMin, f.BreakMin, f.Cycles, strict, mustJSON(cats), randSeed())
+	seed := randSeed()
+	species := s.pickSpecies(u, req.Species, f.WorkMin*f.Cycles, seed)
+	_, err = s.db.Exec(`INSERT INTO sessions(user_id, device_id, mode, label, task_id, started, ends, work_min, break_min, cycles, strict, categories, seed, species)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, u.ID, a.DeviceID, f.Mode, label, req.TaskID, f.Started, f.Ends, f.WorkMin, f.BreakMin, f.Cycles, strict, mustJSON(cats), seed, species)
 	if err != nil {
 		return nil, err
 	}
@@ -835,10 +916,12 @@ func (s *Server) endFocus(a authed, id int64, reason string) (any, error) {
 	p := u.Rules.Penalties
 	date := u.today()
 	s.ensureDay(u.ID, date)
-	_, _ = s.db.Exec(`UPDATE days SET penalty=penalty+? WHERE user_id=? AND date=?`, p.GiveUpReels, u.ID, date)
-	s.addLedger(u.ID, -p.GiveUpCoins, 0, "gave-up", mustJSON(map[string]any{"session": f.ID, "reason": reason, "reels": p.GiveUpReels}))
+	mult := s.offenceMult(u)
+	coins, reels := p.GiveUpCoins*mult, p.GiveUpReels*mult
+	_, _ = s.db.Exec(`UPDATE days SET penalty=penalty+? WHERE user_id=? AND date=?`, reels, u.ID, date)
+	lost := s.addLedgerB(u.ID, -coins, 0, -p.BreaksLost, "gave-up", mustJSON(map[string]any{"session": f.ID, "reason": reason, "reels": reels, "mult": mult}))
 	s.hub.notify(u.ID)
-	return map[string]any{"status": "abandoned", "coins": -p.GiveUpCoins, "reels": p.GiveUpReels}, nil
+	return map[string]any{"status": "abandoned", "coins": -coins, "reels": reels, "breaks": lost, "mult": mult}, nil
 }
 
 func (s *Server) focusGiveUp(w http.ResponseWriter, r *http.Request, a authed) (any, error) {
@@ -928,6 +1011,11 @@ func (s *Server) patchTask(w http.ResponseWriter, r *http.Request, a authed) (an
 		return nil, err
 	}
 	resp := map[string]any{"ok": true}
+	// A goal debt isn't work that can be ticked off: ticking it would be a free way out of the
+	// lockdown a missed goal earned. Only focus (or forgiveness) clears it.
+	if t.Kind == "goal" && (req.Status != nil || req.Due != nil) {
+		return nil, forbidden("This one clears with a 25-minute focus session.")
+	}
 	if req.Title != nil && strings.TrimSpace(*req.Title) != "" {
 		_, _ = s.db.Exec(`UPDATE tasks SET title=? WHERE id=?`, truncate(strings.TrimSpace(*req.Title), 200), id)
 	}
@@ -958,18 +1046,25 @@ func (s *Server) patchTask(w http.ResponseWriter, r *http.Request, a authed) (an
 		case "done":
 			_, _ = s.db.Exec(`UPDATE tasks SET status='done', done_at=?, debt_cleared=1 WHERE id=?`, nowMs(), id)
 			onTime := t.Due == 0 || nowMs() <= t.Due
-			coins, xp := 5, 10
+			coins, xp, brk := 5, 10, 0
 			if onTime {
-				coins, xp = 20+5*t.Est, 30+10*t.Est
+				coins, xp, brk = 20+5*t.Est, 30+10*t.Est, min(30, 5*t.Est)
 			}
-			s.addLedger(a.UserID, coins, xp, "task", mustJSON(map[string]any{"task": id, "title": t.Title, "onTime": onTime}))
-			resp["coins"], resp["xp"] = coins, xp
+			// Break minutes are paid once per task, ever. Undo takes back only what's still in
+			// the bank, so tick, spend, untick, tick would otherwise print free breaks.
+			var paid int
+			_ = s.db.QueryRow(`SELECT COUNT(*) FROM ledger WHERE user_id=? AND reason='task' AND brk>0 AND json_extract(ref,'$.task')=?`, a.UserID, id).Scan(&paid)
+			if paid > 0 {
+				brk = 0
+			}
+			got := s.addLedgerB(a.UserID, coins, xp, brk, "task", mustJSON(map[string]any{"task": id, "title": t.Title, "onTime": onTime}))
+			resp["coins"], resp["xp"], resp["breaks"] = coins, xp, got
 		case "open":
 			// Undo: take back exactly what completing paid, so tick-untick can't farm coins.
-			var c, x int
-			_ = s.db.QueryRow(`SELECT COALESCE(SUM(coins),0), COALESCE(SUM(xp),0) FROM ledger WHERE user_id=? AND reason IN ('task','task-undo') AND json_extract(ref,'$.task')=?`, a.UserID, id).Scan(&c, &x)
-			if c != 0 || x != 0 {
-				s.addLedger(a.UserID, -c, -x, "task-undo", mustJSON(map[string]any{"task": id, "title": t.Title}))
+			var c, x, b int
+			_ = s.db.QueryRow(`SELECT COALESCE(SUM(coins),0), COALESCE(SUM(xp),0), COALESCE(SUM(brk),0) FROM ledger WHERE user_id=? AND reason IN ('task','task-undo') AND json_extract(ref,'$.task')=?`, a.UserID, id).Scan(&c, &x, &b)
+			if c != 0 || x != 0 || b != 0 {
+				s.addLedgerB(a.UserID, -c, -x, -b, "task-undo", mustJSON(map[string]any{"task": id, "title": t.Title}))
 			}
 			// An overdue task's debt comes back with it; completing was what had cleared it.
 			_, _ = s.db.Exec(`UPDATE tasks SET status='open', done_at=0, debt_cleared=0 WHERE id=?`, id)
@@ -1036,7 +1131,7 @@ func (s *Server) buy(w http.ResponseWriter, r *http.Request, a authed) (any, err
 		_, _ = s.db.Exec(`UPDATE days SET pass_until=? WHERE user_id=? AND date=?`, nowMs()+15*60*1000, u.ID, date)
 	case "forgive":
 		ids := s.lockdownDebtIDs(u.ID)
-		_, _ = s.db.Exec(`UPDATE tasks SET debt_cleared=1 WHERE id=?`, ids[0])
+		s.clearDebt(ids[0])
 		_, _ = s.db.Exec(`UPDATE days SET penalty=MAX(0, penalty-?) WHERE user_id=? AND date=?`, u.Rules.Penalties.OverdueReels, u.ID, date)
 	case "freeze":
 		u.Freezes++

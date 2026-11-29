@@ -102,7 +102,34 @@ func (s *Server) ensureDay(userID int64, date string) {
 }
 
 func (s *Server) addLedger(userID int64, coins, xp int, reason, ref string) {
-	_, _ = s.db.Exec(`INSERT INTO ledger(user_id, ts, coins, xp, reason, ref) VALUES(?,?,?,?,?,?)`, userID, nowMs(), coins, xp, reason, ref)
+	s.addLedgerB(userID, coins, xp, 0, reason, ref)
+}
+
+// addLedgerB also moves earned break minutes. Earnings stop at breakBankCap and losses at zero,
+// and the row records what actually moved, so the bank is always SUM(brk) and never negative.
+func (s *Server) addLedgerB(userID int64, coins, xp, brk int, reason, ref string) int {
+	if brk != 0 {
+		bank := s.breakBank(userID)
+		if brk > 0 {
+			brk = min(brk, max(0, breakBankCap-bank))
+		} else {
+			brk = -min(-brk, bank)
+		}
+	}
+	_, _ = s.db.Exec(`INSERT INTO ledger(user_id, ts, coins, xp, brk, reason, ref) VALUES(?,?,?,?,?,?,?)`, userID, nowMs(), coins, xp, brk, reason, ref)
+	return brk
+}
+
+func (s *Server) breakBank(userID int64) int {
+	var n int
+	_ = s.db.QueryRow(`SELECT COALESCE(SUM(brk),0) FROM ledger WHERE user_id=?`, userID).Scan(&n)
+	return max(0, n)
+}
+
+func (s *Server) reasonCount(userID int64, reason string) int {
+	var n int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM ledger WHERE user_id=? AND reason=?`, userID, reason).Scan(&n)
+	return n
 }
 
 func (s *Server) ledgerCount(userID int64, reason, ref string) int {

@@ -34,6 +34,14 @@ const paths: Record<string, string> = {
   globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.5 3.5 6 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-6-3.5-9s1-6.5 3.5-9z',
   snow: 'M12 2v20M4 6l16 12M20 6 4 18',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zm0-14v5l3 2',
+  coffee: 'M4 9h13v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6zM17 10h1.5a2.5 2.5 0 0 1 0 5H17M8 2v3M12 2v3',
+  target: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zm0-4a5 5 0 1 0 0-10 5 5 0 0 0 0 10zm0-4a1 1 0 1 0 0-2 1 1 0 0 0 0 2z',
+  seed: 'M12 21c0-6 0-9 4-13M12 15c-3 0-6-2-6-6 3 0 6 2 6 6zm4-7c0-3 2-5 5-5 0 3-2 5-5 5z',
+  shield: 'M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z',
+  gift: 'M3 9h18v4H3zM5 13v8h14v-8M12 9v12M12 9c-2-4-6-4-6-1.5S10 9 12 9zm0 0c2-4 6-4 6-1.5S14 9 12 9z',
+  wheel: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zm0-5a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 3v5M12 16v5M3 12h5M16 12h5',
+  trend: 'M3 17l6-6 4 4 8-8M15 7h6v6',
+  star: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z',
 };
 
 export function Icon({ name, size = 20, class: c }: { name: string; size?: number; class?: string }) {
@@ -225,7 +233,14 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
 export function Ring({ value, max, size = 132, stroke = 12, color = 'var(--lime)', children }: { value: number; max: number | null; size?: number; stroke?: number; color?: string; children?: ComponentChildren }) {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
-  const frac = max === null ? 0 : max === 0 ? (value > 0 ? 1 : 0) : Math.min(1, value / max);
+  const target = max === null ? 0 : max === 0 ? (value > 0 ? 1 : 0) : Math.min(1, value / max);
+  // Starts empty and fills on the next frame, so the arc sweeps in instead of appearing.
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const t = requestAnimationFrame(() => setShown(true));
+    return () => cancelAnimationFrame(t);
+  }, []);
+  const frac = shown ? target : 0;
   return (
     <div class="ring" style={{ width: size, height: size }}>
       <svg width={size} height={size}>
@@ -323,6 +338,45 @@ export function Field({ label, children, hint }: { label: string; children: Comp
       {children}
       {hint && <span class="muted small">{hint}</span>}
     </label>
+  );
+}
+
+/** A number that counts up to its value when it first appears and glides when it changes. */
+export function Count({ value, format = (v: number) => String(Math.round(v)), ms = 900 }: { value: number; format?: (v: number) => string; ms?: number }) {
+  const [v, setV] = useState(0);
+  const from = useRef(0);
+  useEffect(() => {
+    const start = performance.now();
+    const a = from.current;
+    let raf = 0;
+    const step = (t: number) => {
+      const k = Math.min(1, (t - start) / ms);
+      const e = 1 - Math.pow(1 - k, 3);
+      const cur = a + (value - a) * e;
+      setV(cur);
+      from.current = cur;
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+  return <>{format(v)}</>;
+}
+
+/** The hatch patterns that inkFill() points at. Rendered once, at the app root. */
+export function HatchDefs() {
+  const inks = ['#F2F2F0', '#A8A8A6', '#6E6E6C', '#464644'];
+  return (
+    <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true">
+      <defs>
+        {inks.map((c, i) => (
+          <pattern key={i} id={`hatch-${i}`} width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect width="5" height="5" fill="#0F0F0F" />
+            <rect width="2" height="5" fill={c} />
+          </pattern>
+        ))}
+      </defs>
+    </svg>
   );
 }
 

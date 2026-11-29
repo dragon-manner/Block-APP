@@ -102,18 +102,21 @@ func (s *Server) activeFocus(userID int64) *FocusState {
 
 func (s *Server) lockdown(u *User) LockdownState {
 	ld := LockdownState{Tasks: []string{}, Categories: []string{}}
-	if !u.Rules.Penalties.Lockdown {
+	p := u.Rules.Penalties
+	if !p.Lockdown && !p.GoalLockdown {
 		return ld
 	}
-	rows, err := s.db.Query(`SELECT title FROM tasks WHERE user_id=? AND status='open' AND penalized=1 AND debt_cleared=0 ORDER BY due`, u.ID)
+	rows, err := s.db.Query(`SELECT title, kind FROM tasks WHERE user_id=? AND status='open' AND penalized=1 AND debt_cleared=0 ORDER BY due`, u.ID)
 	if err != nil {
 		return ld
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var t string
-		_ = rows.Scan(&t)
-		ld.Tasks = append(ld.Tasks, t)
+		var t, kind string
+		_ = rows.Scan(&t, &kind)
+		if (kind == "goal" && p.GoalLockdown) || (kind != "goal" && p.Lockdown) {
+			ld.Tasks = append(ld.Tasks, t)
+		}
 	}
 	if len(ld.Tasks) > 0 {
 		ld.Active = true
@@ -202,6 +205,11 @@ type Wallet struct {
 	Streak     int `json:"streak"`
 	Best       int `json:"bestStreak"`
 	Freezes    int `json:"freezes"`
+	Breaks     int `json:"breaks"`     // earned break minutes in the bank
+	BreakCap   int `json:"breakCap"`   // the bank stops filling here
+	BreakToday int `json:"breakToday"` // minutes spent on breaks today
+	BreakDaily int `json:"breakDaily"` // most that can be spent in a day
+	Offences   int `json:"offences"`   // multiplier the next penalty will carry
 }
 
 func levelFor(xp int) (lvl, floor, next int) {
@@ -218,6 +226,8 @@ func (s *Server) wallet(u *User) Wallet {
 	w := Wallet{Streak: u.Streak, Best: u.Best, Freezes: u.Freezes}
 	_ = s.db.QueryRow(`SELECT COALESCE(SUM(coins),0), COALESCE(SUM(CASE WHEN xp>0 THEN xp ELSE 0 END),0) FROM ledger WHERE user_id=?`, u.ID).Scan(&w.Coins, &w.XP)
 	w.Level, w.LevelFloor, w.LevelNext = levelFor(w.XP)
+	w.Breaks, w.BreakCap, w.BreakToday, w.BreakDaily = s.breakBank(u.ID), breakBankCap, s.breakSpentToday(u), breakDailyCap
+	w.Offences = s.offenceMult(u)
 	return w
 }
 
@@ -228,18 +238,30 @@ type ShopItem struct {
 	Price    int    `json:"price"`
 	Left     int    `json:"left"` // purchases still allowed today
 	Disabled string `json:"disabled"`
+	Kind     string `json:"kind"` // seed | protect | extra
 }
 
+// The 60-coin breather is gone: breaks are earned now (rewards.go), not bought.
 var shopCatalog = []ShopItem{
-	{ID: "reels5", Name: "+5 reels", Desc: "Five more reels today, on every device.", Price: 40, Left: 3},
-	{ID: "pass15", Name: "15-min breather", Desc: "App time limits pause for 15 minutes. Focus, lockdown and reels still apply.", Price: 60, Left: 2},
-	{ID: "forgive", Name: "Forgiveness", Desc: "Clears the oldest overdue-task penalty and gives its reels back.", Price: 120, Left: 1},
-	{ID: "freeze", Name: "Streak freeze", Desc: "Protects your streak through one bad day. Hold up to 2.", Price: 100, Left: 2},
+	{ID: "freeze", Name: "Streak freeze", Desc: "Protects your streak through one bad day. Hold up to 2.", Price: 100, Left: 2, Kind: "protect"},
+	{ID: "forgive", Name: "Forgiveness", Desc: "Clears the oldest lockdown debt and gives its reels back.", Price: 150, Left: 1, Kind: "protect"},
+	{ID: "reels5", Name: "+5 reels", Desc: "Five more reels today, on every device.", Price: 50, Left: 2, Kind: "extra"},
 }
 
 func (s *Server) shop(u *User, e Enforce) []ShopItem {
 	date := u.today()
-	out := make([]ShopItem, 0, len(shopCatalog))
+	out := make([]ShopItem, 0, len(shopCatalog)+len(speciesList))
+	for _, sp := range s.species(u, s.wallet(u).Level) {
+		if sp.Price == 0 {
+			continue
+		}
+		it := ShopItem{ID: "seed:" + sp.ID, Name: sp.Name, Price: sp.Price, Left: 1, Kind: "seed",
+			Desc: "A new species for your grove. Pick it when you start a session."}
+		if sp.Owned {
+			it.Left, it.Disabled = 0, "In your collection"
+		}
+		out = append(out, it)
+	}
 	for _, it := range shopCatalog {
 		it.Left -= s.ledgerCount(u.ID, "shop:"+it.ID, date)
 		switch it.ID {
@@ -248,12 +270,6 @@ func (s *Server) shop(u *User, e Enforce) []ShopItem {
 				it.Disabled = "No reel limit set"
 			} else if e.Lockdown.Active {
 				it.Disabled = "Not during a lockdown"
-			}
-		case "pass15":
-			if len(u.Rules.AppLimits) == 0 {
-				it.Disabled = "No app limits set"
-			} else if e.PassUntil > e.Now {
-				it.Disabled = "A breather is running"
 			}
 		case "forgive":
 			if len(s.lockdownDebtIDs(u.ID)) == 0 {
@@ -295,23 +311,24 @@ func (s *Server) completeDueSessions(u *User) bool {
 	}
 	work := f.WorkMin * f.Cycles
 	_, _ = s.db.Exec(`UPDATE sessions SET status='completed', ended=? WHERE id=?`, f.Ends, f.ID)
-	coins, xp := work, work*2
+	coins, xp, brk := work, work*2, work/5 // 25 focused minutes earn a 5-minute break
 	if f.Mode == "pomodoro" && f.Cycles >= 4 {
 		coins += 15 // a full set is the hard part
+		brk += 5
 	}
-	s.addLedger(u.ID, coins, xp, "focus", mustJSON(map[string]any{"session": f.ID, "minutes": work}))
+	s.addLedgerB(u.ID, coins, xp, brk, "focus", mustJSON(map[string]any{"session": f.ID, "minutes": work}))
 	if f.TaskID != 0 {
 		_, _ = s.db.Exec(`UPDATE tasks SET focus_min=focus_min+? WHERE id=? AND user_id=?`, work, f.TaskID, u.ID)
 	}
 	// Working it off: 25 focused minutes lift the oldest lockdown, task still open.
 	if work >= 25 {
 		if ids := s.lockdownDebtIDs(u.ID); len(ids) > 0 {
-			_, _ = s.db.Exec(`UPDATE tasks SET debt_cleared=1 WHERE id=?`, ids[0])
+			s.clearDebt(ids[0])
 		}
 	}
 	date := u.dateOf(f.Started)
 	if u.Rules.DailyFocusGoal > 0 && s.ledgerCount(u.ID, "focus-goal", date) == 0 && s.focusMinutes(u, date) >= u.Rules.DailyFocusGoal {
-		s.addLedger(u.ID, 25, 50, "focus-goal", date)
+		s.addLedgerB(u.ID, 25, 50, 10, "focus-goal", date)
 	}
 	return true
 }
@@ -348,9 +365,11 @@ func (s *Server) penalizeOverdue(u *User) bool {
 	s.ensureDay(u.ID, date)
 	p := u.Rules.Penalties
 	for _, x := range due {
+		mult := s.offenceMult(u)
 		_, _ = s.db.Exec(`UPDATE tasks SET penalized=1 WHERE id=?`, x.id)
-		_, _ = s.db.Exec(`UPDATE days SET penalty=penalty+? WHERE user_id=? AND date=?`, p.OverdueReels, u.ID, date)
-		s.addLedger(u.ID, -p.OverdueCoins, 0, "overdue", mustJSON(map[string]any{"task": x.id, "title": x.title, "reels": p.OverdueReels}))
+		_, _ = s.db.Exec(`UPDATE days SET penalty=penalty+? WHERE user_id=? AND date=?`, p.OverdueReels*mult, u.ID, date)
+		s.addLedgerB(u.ID, -p.OverdueCoins*mult, 0, -p.BreaksLost, "overdue",
+			mustJSON(map[string]any{"task": x.id, "title": x.title, "reels": p.OverdueReels * mult, "mult": mult}))
 	}
 	return true
 }
@@ -403,14 +422,22 @@ func (s *Server) settle(u *User, date string) {
 	var reported int
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM hours WHERE user_id=? AND date=?`, u.ID, date).Scan(&reported)
 	result := ""
+	goal := u.Rules.DailyFocusGoal
+	focus := s.focusMinutes(u, date)
+	missed := reported > 0 && goal > 0 && focus < goal
 	switch {
 	case reported == 0:
 		result = "nodata" // no device ran: neither extends nor breaks a streak
-	case !u.Rules.hasRestrictions():
+	case !u.Rules.hasRestrictions() && goal == 0:
 		result = "free"
 	default:
-		clean := true
+		// A clean day is within every limit and at the focus goal. Counting only limits let
+		// a day spent avoiding the goal still pay the clean-day bonus and grow the streak.
+		clean := !missed
 		rs := s.reelState(u, date, -1)
+		if missed {
+			s.missedGoal(u, date, focus)
+		}
 		if rs.Limit != nil && rs.Others > *rs.Limit {
 			clean = false
 		}
@@ -425,7 +452,7 @@ func (s *Server) settle(u *User, date string) {
 			result = "clean"
 			u.Streak++
 			u.Best = max(u.Best, u.Streak)
-			s.addLedger(u.ID, 20, 40, "clean-day", date)
+			s.addLedgerB(u.ID, 20, 40, 10, "clean-day", date)
 			for _, m := range []int{3, 7, 14, 30, 60, 100, 365} {
 				if u.Streak == m {
 					s.addLedger(u.ID, m*5, m*10, "streak", mustJSON(map[string]any{"days": m, "date": date}))

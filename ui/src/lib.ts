@@ -29,19 +29,51 @@ export function pickableTargets(): Target[] {
   return catalog.value.targets;
 }
 
-// A stable, quiet colour per app so the same app reads the same everywhere.
-const swatches = ['#C6F432', '#FF7A3D', '#8FB3C9', '#BFA3FF', '#5CE6B0', '#FFD15C', '#FF8DB4', '#7CC4FF', '#E3E6DA'];
-export function swatch(id: string) {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
-  return swatches[Math.abs(h) % swatches.length];
+// ---- Data colours ----------------------------------------------------------------------------
+// Categories use the validated dataviz palette (dark steps; passes CVD and contrast against
+// --ink-850), in a fixed slot per category so a filter never repaints the rest. "Other" is
+// neutral grey rather than an eighth hue. Devices get their own soft tints so a device never
+// shares a colour with a category in the same chart. Everything is labelled as well.
+
+export type Ink = { color: string; hatch: boolean; slot: number; text: string };
+const CAT_ORDER = ['social', 'video', 'games', 'news', 'shopping', 'messaging', 'work', 'other'];
+const CAT_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#7A7F92'];
+export const INKS = CAT_COLORS;
+const DEVICE_COLORS = ['#7DD3FC', '#FDBA74', '#C4B5FD', '#86EFAC', '#FDA4AF', '#FDE68A'];
+
+export function catInk(id: string): Ink {
+  let i = CAT_ORDER.indexOf(id);
+  if (i < 0) i = 7;
+  return { color: CAT_COLORS[i], hatch: false, slot: i, text: i === 3 ? '#0b0b0b' : '#ffffff' };
+}
+export function inkCss(i: Ink) {
+  return i.color;
+}
+export function inkFill(i: Ink) {
+  return i.color;
+}
+export function inkText(i: Ink) {
+  return i.text;
 }
 
-export const deviceColors = ['#C6F432', '#8FB3C9', '#FF7A3D', '#BFA3FF', '#5CE6B0', '#FFD15C'];
-export function deviceColor(deviceId: string | number) {
+/** An app's colour is its category's, so the same app reads the same everywhere. */
+export function swatch(id: string) {
+  return catInk(targetInfo(id).category).color;
+}
+export function swatchText(id: string) {
+  return catInk(targetInfo(id).category).text;
+}
+
+export function deviceInk(deviceId: string | number): Ink {
   const ids = (state.value?.devices ?? []).map((d) => String(d.id)).sort((a, b) => Number(a) - Number(b));
-  const i = ids.indexOf(String(deviceId));
-  return deviceColors[(i < 0 ? 0 : i) % deviceColors.length];
+  const i = Math.max(0, ids.indexOf(String(deviceId)));
+  return { color: DEVICE_COLORS[i % DEVICE_COLORS.length], hatch: false, slot: i, text: '#0b0b0b' };
+}
+export function deviceColor(deviceId: string | number) {
+  return deviceInk(deviceId).color;
+}
+export function deviceFill(deviceId: string | number) {
+  return deviceInk(deviceId).color;
 }
 
 // ---- Time ----------------------------------------------------------------------------------
