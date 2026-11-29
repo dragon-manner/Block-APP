@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Publish a release the apps pick up on their own:   deploy/release.sh 2.1.0 "What changed"
+#
+# The phone checks this repo's latest GitHub release (android/.../sync/Updater.kt) and offers
+# any newer tag that carries an .apk. The APK has to be built here: Android only lets an APK
+# signed with the installed app's key update it, and that key is this machine's (CI signs with
+# a throwaway one, see .github/workflows/release.yml). Pushing the tag also starts CI, which
+# adds the desktop installers, server and extension to the same release.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+V="${1:?usage: deploy/release.sh <version, e.g. 2.1.0> [notes]}"
+NOTES="${2:-Keel $V}"
+[[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "The version must look like 2.1.0"; exit 1; }
+if ! git diff --quiet || ! git diff --cached --quiet; then
+  echo "Commit your changes first: a release is cut from a commit."
+  exit 1
+fi
+if gh release view "v$V" >/dev/null 2>&1; then
+  echo "v$V already exists."
+  exit 1
+fi
+
+# The phone compares versionName with the tag, so they have to agree. versionCode only has to
+# grow, or Android refuses the update as a downgrade.
+G=android/app/build.gradle.kts
+CODE=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*/\1/p' "$G")
+sed -i -E "s/^([[:space:]]*versionCode = )[0-9]+/\1$((CODE + 1))/; s/^([[:space:]]*versionName = )\"[^\"]*\"/\1\"$V\"/" "$G"
+for f in desktop/src-tauri/tauri.conf.json desktop/package.json ui/package.json; do
+  sed -i -E "0,/\"version\": \"[^\"]*\"/s//\"version\": \"$V\"/" "$f"
+done
+sed -i -E "0,/^version = \"[^\"]*\"/s//version = \"$V\"/" desktop/src-tauri/Cargo.toml
+
+make sync
+(cd android && ./gradlew assembleRelease)
+mkdir -p dist
+cp android/app/build/outputs/apk/release/app-release.apk "dist/keel-android-$V.apk"
+
+git commit -qam "Release $V"
+git tag "v$V"
+git push -q origin HEAD "v$V"
+gh release create "v$V" "dist/keel-android-$V.apk" --verify-tag --title "Keel $V" --notes "$NOTES"
+echo
+echo "Released v$V. Phones offer it within 6 hours, or now from Devices → Check for updates."

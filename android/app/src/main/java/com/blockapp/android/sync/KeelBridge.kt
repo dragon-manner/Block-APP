@@ -58,6 +58,15 @@ class KeelBridge(private val context: Context, private val openNative: (String) 
             "openRemoveProtection" -> openNative("removeProtection")
             "openReelEngine" -> openNative("reelEngine")
             "sync" -> app.sync.nudge()
+            "update" -> return Updater.json(context)
+            "checkUpdate" -> {
+                Updater.check(context, force = arg == "force")
+                return Updater.json(context)
+            }
+            "installUpdate" -> {
+                Updater.install(context)
+                return Updater.json(context)
+            }
         }
         return "{\"ok\":true}"
     }

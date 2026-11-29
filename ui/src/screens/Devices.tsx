@@ -19,6 +19,7 @@ function Check({ ok, label, fix, onFix }: { ok: boolean | undefined; label: stri
 
 function ThisDevice() {
   const [st, setSt] = useState<Record<string, any> | null>(null);
+  const [upd, setUpd] = useState('');
   const load = () => bridge.status().then(setSt).catch(() => setSt(null));
   useEffect(() => {
     void load();
@@ -33,6 +34,20 @@ function ThisDevice() {
     );
   }
   if (!st) return <Panel title="This device"><p class="muted">Reading the engine…</p></Panel>;
+  // The banner above every page does the installing; this is the manual "is there one?".
+  const checkNow = async () => {
+    setUpd('Checking…');
+    await bridge.action('checkUpdate', 'force');
+    for (let i = 0; i < 30; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const u = (await bridge.action('update')) as any;
+      if (u && u.state !== 'checking') {
+        setUpd(u.state === 'error' ? u.error : u.available ? `${u.latest} is out, see the banner above` : 'up to date');
+        dispatchEvent(new Event('keel-update'));
+        return;
+      }
+    }
+  };
   if (bridge.kind === 'android') {
     return (
       <Panel title="This phone" action={<Button small kind="ghost" onClick={() => bridge.action('openSetup')}>Open setup</Button>}>
@@ -41,6 +56,10 @@ function ThisDevice() {
         <Check ok={st.admin} label="Device admin (uninstall protection)" fix="Activate" onFix={() => bridge.action('openAdmin')} />
         <Check ok={st.battery} label="Not battery-optimised (stays alive)" fix="Allow" onFix={() => bridge.action('openBattery')} />
         <p class="muted small mt-s">Last sync {st.lastSync ? ago(st.lastSync) : 'never'}{st.syncError ? ` · ${st.syncError}` : ''}.</p>
+        <div class="row between mt-s">
+          <span class="muted small">Keel {st.version || '?'}{upd ? ` · ${upd}` : ''}</span>
+          <Button small kind="ghost" onClick={checkNow}>Check for updates</Button>
+        </div>
         {st.canRemoveProtection !== undefined && (
           <Button small kind="quiet" class="mt-s" onClick={() => bridge.action('openRemoveProtection')}>Remove protection…</Button>
         )}
