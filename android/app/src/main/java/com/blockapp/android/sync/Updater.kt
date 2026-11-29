@@ -210,7 +210,7 @@ object Updater {
 
     private fun prefs(context: Context) = context.getSharedPreferences("keel_update", Context.MODE_PRIVATE)
 
-    private const val LATEST_URL = "https://api.github.com/repos/BurhanRajkot/Block-APP/releases/latest"
+    private const val LATEST_URL = "https://api.github.com/repos/dragon-manner/Block-APP/releases/latest"
 
     // Unauthenticated GitHub API calls are limited to 60 an hour per IP; a few a day is plenty.
     private const val AUTO_CHECK_EVERY_MS = 6 * 60 * 60 * 1000L
