@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blocked · Keel</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0B0E0C; color: #F0EDE4; font-family: Manrope, system-ui, sans-serif; }
+  body { display: grid; place-items: center; text-align: center; }
+  .c { max-width: 520px; padding: 24px; }
+  .m { width: 64px; height: 64px; border-radius: 20px; background: #C2DE5B; color: #142000; display: grid; place-items: center; font: 800 34px system-ui; margin: 0 auto 24px; }
+  .ember .m { background: #E9825A; color: #0B0E0C; }
+  h1 { font: 700 34px/1.15 system-ui, sans-serif; margin: 0 0 10px; }
+  p { color: #A9ADA2; font-size: 17px; line-height: 1.5; margin: 0 0 22px; }
+  .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  button, a.btn { font: 700 15px system-ui; border: 0; border-radius: 14px; padding: 13px 22px; background: #252C26; color: #F0EDE4; cursor: pointer; text-decoration: none; }
+  a.btn { background: #C2DE5B; color: #142000; }
+  small { display: block; color: #6B7268; margin-top: 22px; font-size: 13px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <div class="c" id="box">
+    <div class="m">K</div>
+    <h1 id="t">Blocked</h1>
+    <p id="msg"></p>
+    <div class="row">
+      <button type="button" id="back">Go back</button>
+      <a class="btn" id="open" hidden>Open it</a>
+    </div>
+    <small id="foot">Keel · the same limits as your phone and computer</small>
+  </div>
+  <script src="blocked.js"></script>
+</body>
+</html>

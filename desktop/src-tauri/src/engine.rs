@@ -47,9 +47,19 @@ impl Day {
 
 pub struct ExtBeat {
     pub at: Instant,
-    pub browser: String,
     pub domain: String,
     pub focused: bool,
+    /// A video is playing in this tab. Watching is input-free, so without this a film or a long
+    /// YouTube video stopped counting after IDLE_AFTER_SECS and a limit could be watched past.
+    pub playing: bool,
+}
+
+/// What the extension reported about the browser, for the popup and Devices.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtInfo {
+    pub incognito_allowed: bool,
+    pub tabs: i64,
 }
 
 pub enum Action {
@@ -69,6 +79,16 @@ pub struct Engine {
     pub unsent: Option<Day>,
     pub current: Option<(String, Win)>,
     pub ext: Option<ExtBeat>,
+    /// Sites with a video playing in a visible tab that isn't the focused one (a second monitor,
+    /// a window beside the editor), by domain, with when it was last reported. They count
+    /// towards that site's time: only the window in front was counted, so a limit could be
+    /// watched past on the other screen.
+    pub side: HashMap<String, Instant>,
+    pub ext_info: ExtInfo,
+    /// The last time any tab or the extension's background reached the bridge, and from which
+    /// browser. "Connected" used to mean a focused beat in the last minute, which a browser
+    /// sitting behind the editor doesn't send.
+    pub ext_seen: Option<(Instant, String)>,
     pub last_sync: i64,
     pub sync_error: String,
     pub backend: String,
@@ -118,7 +138,7 @@ impl Engine {
         }
         Engine {
             last_nudge: read("nudge.txt").unwrap_or_default(),
-            session, enforce, skew: 0, catalog: Catalog::load(), day, unsent, current: None, ext: None,
+            session, enforce, skew: 0, catalog: Catalog::load(), day, unsent, current: None, ext: None, side: HashMap::new(), ext_info: ExtInfo::default(), ext_seen: None,
             last_sync: 0, sync_error: String::new(), backend: String::new(), tracking: false, autostart: false,
             reels_dirty: false, distraction_since: None, violated: HashSet::new(), last_close: None, dir, last_save: Instant::now(),
         }
@@ -178,7 +198,11 @@ impl Engine {
     }
 
     pub fn ext_connected(&self) -> bool {
-        self.ext.as_ref().is_some_and(|b| b.at.elapsed() < Duration::from_secs(60))
+        self.ext_seen.as_ref().is_some_and(|(at, _)| at.elapsed() < Duration::from_secs(60))
+    }
+
+    pub fn ext_touch(&mut self, browser: &str) {
+        self.ext_seen = Some((Instant::now(), browser.to_string()));
     }
 
     /// The target a window counts towards. A browser counts as the site in its focused tab
@@ -211,8 +235,13 @@ impl Engine {
         self.roll_day();
         let target = win.as_ref().and_then(|w| self.target_for(w).map(|t| (t, w.clone())));
         let changed = self.current.as_ref().map(|c| &c.0) != target.as_ref().map(|t| &t.0 .0);
+        // A video in the focused tab keeps the clock going without input, up to a cap so a tab
+        // left autoplaying all night still stops.
+        let watching = target.as_ref().is_some_and(|(_, w)| self.catalog.is_browser(&w.app))
+            && self.ext_fresh().is_some_and(|b| b.focused && b.playing)
+            && idle_secs < WATCHING_MAX_IDLE_SECS;
         if let Some(((id, name), w)) = &target {
-            if idle_secs < IDLE_AFTER_SECS {
+            if idle_secs < IDLE_AFTER_SECS || watching {
                 let h = Local::now().hour() as usize;
                 let e = self.day.apps.entry(id.clone()).or_default();
                 e.name = name.clone();
@@ -226,6 +255,7 @@ impl Engine {
         } else {
             self.current = None;
         }
+        self.count_side_videos(idle_secs);
         if self.last_save.elapsed() > Duration::from_secs(60) {
             self.save();
         }
@@ -275,9 +305,101 @@ impl Engine {
 
     // ---- Browser extension ------------------------------------------------------------------
 
-    pub fn ext_heartbeat(&mut self, browser: &str, domain: &str, focused: bool) -> serde_json::Value {
-        self.ext = Some(ExtBeat { at: Instant::now(), browser: browser.into(), domain: domain.to_lowercase(), focused });
+    /// One tab's report. Only the focused tab's beat says what the browser window is showing:
+    /// every visible tab beats (two windows side by side both do), and an unfocused one used to
+    /// overwrite the focused one's, so the browser's time flickered between the site and the
+    /// browser itself. Unfocused tabs playing a video go to `side` instead.
+    pub fn ext_heartbeat(&mut self, domain: &str, focused: bool, playing: bool, visible: bool) -> serde_json::Value {
+        let d = domain.to_lowercase();
+        if focused {
+            self.ext = Some(ExtBeat { at: Instant::now(), domain: d, focused, playing });
+        } else if playing && visible && !d.is_empty() {
+            self.side.insert(d, Instant::now());
+        } else if self.ext.as_ref().is_some_and(|b| b.domain == d && b.at.elapsed() > Duration::from_secs(3)) {
+            // The tab that was focused says it no longer is (the window lost focus).
+            if let Some(b) = self.ext.as_mut() {
+                b.focused = false;
+            }
+        }
         self.ext_verdict(domain)
+    }
+
+    pub fn ext_report(&mut self, incognito_allowed: bool, tabs: i64) {
+        self.ext_info = ExtInfo { incognito_allowed, tabs };
+    }
+
+    /// One second for each site playing a video on screen outside the focused window. Seconds
+    /// only: the hour chart is time at the screen, which the window in front already counts.
+    fn count_side_videos(&mut self, idle_secs: u64) {
+        self.side.retain(|_, at| at.elapsed() < Duration::from_secs(6));
+        if idle_secs >= WATCHING_MAX_IDLE_SECS {
+            return;
+        }
+        let current = self.current.as_ref().map(|c| c.0.clone());
+        let mut seen = HashSet::new();
+        let domains: Vec<String> = self.side.keys().cloned().collect();
+        for d in domains {
+            let (id, name) = match self.catalog.domain_target(&d) {
+                Some(t) => (t.id.clone(), t.name.clone()),
+                None => (format!("web:{}", d.trim_start_matches("www.")), d.trim_start_matches("www.").to_string()),
+            };
+            // The same site in front is already counted; two tabs of one site count once.
+            if current.as_deref() == Some(id.as_str()) || !seen.insert(id.clone()) {
+                continue;
+            }
+            let e = self.day.apps.entry(id).or_default();
+            if e.name.is_empty() {
+                e.name = name;
+            }
+            e.seconds += 1;
+        }
+    }
+
+    /// Everything the extension needs to block on its own, in one answer: every site blocked
+    /// right now (catalog targets and sites outside the catalog that have a limit or were moved
+    /// into a category), and the reel verdict. The extension turns it into browser-level rules,
+    /// so a blocked site never loads, and caches it, so a restart of this app doesn't open
+    /// everything up.
+    pub fn ext_policy(&self) -> serde_json::Value {
+        let now = self.now();
+        let signed_in = self.session.is_some();
+        let mut blocked = Vec::new();
+        if signed_in {
+            for t in self.catalog.targets.iter().filter(|t| !t.domains.is_empty()) {
+                let v = verdict(&self.enforce, &self.catalog, &t.id, self.local_secs(&t.id), now);
+                if v.blocked {
+                    blocked.push(json!({ "target": t.id, "name": t.name, "domains": t.domains, "verdict": v }));
+                }
+            }
+            let mut web: Vec<&String> = self.enforce.limits.iter().map(|l| &l.target).chain(self.enforce.category_overrides.keys()).filter(|t| t.starts_with("web:")).collect();
+            web.sort();
+            web.dedup();
+            for id in web {
+                let v = verdict(&self.enforce, &self.catalog, id, self.local_secs(id), now);
+                if v.blocked {
+                    let d = &id[4..];
+                    blocked.push(json!({ "target": id, "name": d, "domains": [d], "verdict": v }));
+                }
+            }
+        }
+        let (reel, remaining) = if signed_in { reel_verdict(&self.enforce, self.day.reels, now) } else { (Verdict::open(), None) };
+        json!({
+            "signedIn": signed_in,
+            "date": self.day.date,
+            "now": now,
+            "blocked": blocked,
+            "reels": { "allowed": !reel.blocked, "remaining": remaining, "total": self.enforce.reels.others + self.day.reels, "limit": self.enforce.reels.limit, "verdict": reel },
+            "focus": self.enforce.focus.as_ref().map(|f| json!({ "ends": f.ends, "label": f.label, "strict": f.strict })),
+        })
+    }
+
+    /// Seconds left today on `target`'s limit, if it has one and no break is running.
+    fn limit_left(&self, target: &str, now: i64) -> Option<i64> {
+        if self.enforce.pass_until > now {
+            return None;
+        }
+        let l = self.enforce.limits.iter().find(|l| l.target == target)?;
+        Some((l.minutes * 60 - l.others - self.local_secs(target)).max(0))
     }
 
     pub fn ext_verdict(&self, domain: &str) -> serde_json::Value {
@@ -297,6 +419,7 @@ impl Engine {
             "site": site,
             "reels": { "allowed": !reel.blocked, "remaining": remaining, "total": self.enforce.reels.others + self.day.reels, "limit": self.enforce.reels.limit, "verdict": reel },
             "reelsSite": reels_site,
+            "left": if signed_in { self.limit_left(&target, now) } else { None },
             "focus": self.enforce.focus.as_ref().map(|f| json!({ "ends": f.ends, "label": f.label })),
         })
     }
@@ -342,7 +465,8 @@ impl Engine {
             "tracking": self.tracking,
             "backend": self.backend,
             "extension": self.ext_connected(),
-            "extensionBrowser": self.ext.as_ref().map(|b| b.browser.clone()),
+            "extensionBrowser": self.ext_seen.as_ref().map(|b| b.1.clone()),
+            "extensionPrivate": self.ext_info.incognito_allowed,
             "autostart": self.autostart,
             "active": self.current.as_ref().map(|c| self.catalog.name(&c.0)),
             "lastSync": if self.last_sync > 0 { Some(self.last_sync) } else { None },
@@ -362,5 +486,8 @@ fn pretty(app: &str) -> String {
 /// Five minutes without input stops the clock, so a laptop left on YouTube overnight doesn't
 /// log eight hours.
 const IDLE_AFTER_SECS: u64 = 300;
+/// How long a playing video in the focused tab keeps counting without input: a long film, but
+/// not a tab left autoplaying all night.
+const WATCHING_MAX_IDLE_SECS: u64 = 3 * 3600;
 /// How long a soft-focus session lets a distraction sit in front before the tree withers.
 const SOFT_GRACE_SECS: u64 = 10;

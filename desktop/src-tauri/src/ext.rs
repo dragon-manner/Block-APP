@@ -66,8 +66,20 @@ pub fn start(engine: Arc<Mutex<Engine>>, sync: Arc<Sync>) {
             let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
             let out = {
                 let mut e = engine.lock().unwrap();
+                e.ext_touch(&s("browser"));
                 match req.url() {
-                    "/ext/heartbeat" => e.ext_heartbeat(&s("browser"), &s("domain"), v.get("focused").and_then(|f| f.as_bool()).unwrap_or(false)),
+                    "/ext/heartbeat" => {
+                        let flag = |k: &str| v.get(k).and_then(|f| f.as_bool()).unwrap_or(false);
+                        // Older extensions don't send `visible`; their beats only came from visible tabs.
+                        let visible = v.get("visible").and_then(|f| f.as_bool()).unwrap_or(true);
+                        e.ext_heartbeat(&s("domain"), flag("focused"), flag("playing"), visible)
+                    }
+                    "/ext/policy" => {
+                        if let Some(i) = v.get("info") {
+                            e.ext_report(i.get("incognitoAllowed").and_then(|x| x.as_bool()).unwrap_or(false), i.get("tabs").and_then(|x| x.as_i64()).unwrap_or(0));
+                        }
+                        e.ext_policy()
+                    }
                     "/ext/reel" => {
                         let r = e.ext_reel(&s("domain"), &s("id"));
                         if e.reels_dirty {

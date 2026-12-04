@@ -40,7 +40,8 @@ Single-user personal tool: no test suite. Verification is manual (see "Verifying
 - `desktop/` — Tauri 2 app (Rust in `src-tauri/src`): `tracker.rs` (active window per desktop),
   `engine.rs` (accounting + verdicts), `sync.rs`, `ext.rs` (localhost bridge for the extension),
   `model.rs` (enforcement contract + verdict logic).
-- `extension/` — MV3 extension (Chromium + Firefox). Relays to the desktop app; owns no state.
+- `extension/` — MV3 extension (Chromium + Firefox). Relays to the desktop app, which owns every
+  count and verdict; the extension only enforces them (browser rules, tab walls, a cached policy).
 - `android/` — the Android Gradle project (`android/app`, Kotlin/Compose/Room, minSdk 26,
   compile/targetSdk 34). Package `com.blockapp.android` is kept so it installs over 1.x.
 - `shared/catalog.json` — targets: which Android packages, domains and desktop app ids are the
@@ -419,6 +420,27 @@ it and `native.rs` together. Direct fetch stays as a fallback.
 **Extension bridge** (`ext.rs`, 127.0.0.1:47823; 47321 clashed with StreamVault) only answers requests carrying an
 `X-Keel-Ext` header from extension origins, so a web page can't spoof reel counts. Reel ids are
 de-duplicated per day; a reel opened over the limit is walled, not counted.
+
+**The extension enforces at three levels** (`extension/background.js`). `/ext/policy`
+(`engine.rs` `ext_policy`, polled every 3s) lists every site blocked right now, catalog targets
+and `web:` sites with a limit or a category override, plus the reel verdict. (1) Each blocked
+target becomes `declarativeNetRequest` dynamic rules: page loads redirect to `blocked.html`,
+embedded frames are blocked (a YouTube embed on another page), and subdomains that are another,
+unblocked target get a higher-priority allow (music.youtube.com is Music). Closed reels redirect
+the reel URLs. (2) The policy is pushed to every tab and on `webNavigation.onHistoryStateUpdated`,
+because in-page navigation (Instagram feed → Reels) never reaches the network rules; the content
+script walls from it without a round trip, and asks for it at `document_start`. (3) The last
+policy is cached in `storage.local` and keeps holding while the desktop app is down, for the day
+it was issued (focus blocks until their `until`); with no app nothing is counted, so nothing new
+is blocked. The wall re-mounts itself if the page removes it, swallows keys and stops media.
+Content beats carry `playing` and `visible`: a playing video in the focused tab keeps the
+desktop clock going without input (up to `WATCHING_MAX_IDLE_SECS`), and one in a visible
+unfocused tab (second monitor) counts toward its site via `Engine.side` (seconds, not hours).
+Only focused beats set `Engine.ext`; an unfocused tab's beat used to overwrite it and the
+browser's time flickered. `ext_verdict.left` drives the 5- and 1-minute warnings. The popup and
+Devices flag a browser where the extension isn't allowed in private windows. Test it in a
+throwaway Chromium (`--load-extension`) with a fake `app.keel.bridge` host manifest in
+`<user-data-dir>/NativeMessagingHosts`; Chromium looks there when `--user-data-dir` is set.
 
 ## Invariants that must not break
 

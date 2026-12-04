@@ -71,6 +71,9 @@ function ThisDevice() {
       <Check ok={st.tracking} label={`Window tracking${st.backend ? ` (${st.backend})` : ''}`} />
       {st.bridgeError && <p class="bad small">{st.bridgeError}</p>}
       <Check ok={st.extension} label={st.extension ? `Browser extension connected${st.extensionBrowser ? ` (${st.extensionBrowser})` : ''}` : 'Browser extension not connected: websites and reels go uncounted'} fix="How?" onFix={() => bridge.action('openExtensionHelp')} />
+      {/* Extensions are off in private windows until the user allows it, so one was a
+          way to browse with nothing counted or blocked. The browser won't let Keel flip it. */}
+      {st.extension && st.extensionPrivate === false && <Check ok={false} label="Private windows aren't covered: open the browser's extension settings and turn on “Allow in private” (Incognito / InPrivate) for Keel" />}
       <Toggle on={!!st.autostart} onChange={(v) => bridge.action('autostart', v ? 'on' : 'off').then(load)} label="Start with the computer" sub="Limits only hold while Keel is running." />
       {st.active && <p class="muted small mt-s">Now: {st.active}</p>}
       <p class="muted small">Last sync {st.lastSync ? ago(st.lastSync) : 'never'}{st.syncError ? ` · ${st.syncError}` : ''}.</p>

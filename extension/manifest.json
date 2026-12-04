@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Keel",
-  "version": "2.0.1",
-  "description": "Counts reels and walls blocked sites for Keel, against the same limits as your phone.",
+  "version": "2.1.0",
+  "description": "Counts screen time and reels and blocks sites for Keel, against the same limits as your phone.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwLcvqs2dpotAtmPwB0HK+Y4BClQHRoJjgtkGTko41pO0wIu07N43ytRxKkyPnqteEE0elQhliqh4ENGv23mY1rhhOML+tsPr9+Iu9oipKk4B+fCj4efyVFvCQndmr0W0TpNZAwUuBEgLmrrW2itjouapHT1OdeGYiuBhZKyyh/Z6GcK2a635ilvGAQEPqvGzkZrxeguXr+hLSV93x/UN4s7QuYxBzTqpHDCjeJoF9eutODRdlzVzfwFWSXyeL/cgMWSANgP/UWNzAmbZvL+J1GLtV1qgyQBkvKyWz8mNn0eKmL6WeVneBwavSXBUH4+9ZEYluhNwf0YhtBHOx8GcQQIDAQAB",
   "icons": {
     "16": "icons/icon16.png",
@@ -19,10 +19,14 @@
   "permissions": [
     "storage",
     "activeTab",
-    "nativeMessaging"
+    "tabs",
+    "alarms",
+    "nativeMessaging",
+    "webNavigation",
+    "declarativeNetRequest"
   ],
   "host_permissions": [
-    "http://127.0.0.1:47823/*"
+    "<all_urls>"
   ],
   "content_scripts": [
     {
@@ -34,6 +38,17 @@
       ],
       "run_at": "document_start",
       "all_frames": false
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "blocked.html",
+        "blocked.js"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
     }
   ],
   "action": {

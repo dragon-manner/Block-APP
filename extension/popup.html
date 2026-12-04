@@ -3,21 +3,25 @@
 <head>
 <meta charset="UTF-8" />
 <style>
-  body { margin: 0; width: 280px; background: #0B0E0C; color: #F0EDE4; font: 14px/1.45 system-ui, sans-serif; }
-  main { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  body { margin: 0; width: 300px; background: #0B0E0C; color: #F0EDE4; font: 14px/1.45 system-ui, sans-serif; }
+  main { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
   header { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
-  .k { width: 28px; height: 28px; border-radius: 9px; background: #C2DE5B; color: #141A00; display: grid; place-items: center; font-weight: 800; }
-  .card { background: #1A1C17; border: 1px solid #23261F; border-radius: 14px; padding: 12px; }
+  .k { width: 28px; height: 28px; border-radius: 9px; background: #C2DE5B; color: #142000; display: grid; place-items: center; font-weight: 800; }
+  .card { background: #1A201B; border: 1px solid #252C26; border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 3px; }
   .big { font-size: 28px; font-weight: 750; }
-  .muted { color: #9A9D93; font-size: 12.5px; }
-  .bad { color: #FF7A3D; }
+  .label { color: #A9ADA2; font-size: 12px; font-weight: 600; }
+  .muted { color: #A9ADA2; font-size: 12.5px; }
+  .bad { color: #E9825A; }
   .good { color: #C2DE5B; }
+  ul { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+  li { font-size: 12.5px; display: flex; justify-content: space-between; gap: 8px; }
+  li span:last-child { color: #A9ADA2; }
 </style>
 </head>
 <body>
 <main>
   <header><span class="k">K</span> Keel</header>
-  <div id="out" class="card muted">Checking…</div>
+  <div id="out"><div class="card muted">Checking…</div></div>
 </main>
 <script src="popup.js"></script>
 </body>
