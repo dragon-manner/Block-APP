@@ -41,4 +41,21 @@ git tag "v$V"
 git push -q origin HEAD "v$V"
 gh release create "v$V" "dist/keel-android-$V.apk" --verify-tag --title "Canopy $V" --notes "$NOTES"
 echo
-echo "Released v$V. Phones offer it within 6 hours, or now from Devices → Check for updates."
+echo "Released v$V with the APK. Phones offer it within 6 hours, or now from Devices → Check for updates."
+
+# The Windows and Linux installers, server and extension come from CI, ~8 minutes after the tag.
+# A release that only showed the APK read as "Windows wasn't released", so wait for them here.
+echo "Waiting for CI to attach the Windows, Linux, server and extension builds…"
+RUN=""
+for _ in $(seq 1 30); do
+  RUN=$(gh run list --workflow release.yml --branch "v$V" --limit 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true)
+  [ -n "$RUN" ] && break
+  sleep 5
+done
+if [ -n "$RUN" ] && gh run watch "$RUN" --exit-status >/dev/null; then
+  echo "All platforms attached:"
+  gh release view "v$V" --json assets -q '.assets[].name' | sed 's/^/  /'
+else
+  echo "CI didn't finish cleanly: only the APK is on v$V. See: gh run view ${RUN:-<run>} --log-failed"
+  exit 1
+fi
