@@ -44,6 +44,8 @@ const paths: Record<string, string> = {
   star: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z',
 };
 
+export const iconPath = (name: string) => paths[name] ?? '';
+
 export function Icon({ name, size = 20, class: c }: { name: string; size?: number; class?: string }) {
   return (
     <svg class={cls('icon', c)} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -168,6 +170,45 @@ export function Chips<T extends string | number>({ options, value, onChange, mul
   );
 }
 
+/** A segmented control: one choice of a few, in a tray. Chips stay for multi-select. */
+export function Seg<T extends string | number>({ options, value, onChange, full }: { options: { value: T; label: ComponentChildren }[]; value: T; onChange: (v: T) => void; full?: boolean }) {
+  return (
+    <div class={cls('seg', full && 'full')} role="radiogroup">
+      {options.map((o) => (
+        <button type="button" key={String(o.value)} role="radio" aria-checked={value === o.value} class={cls(value === o.value && 'on')} onClick={() => { haptic('tick'); onChange(o.value); }}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ---- Achievements ------------------------------------------------------------------------------
+
+export const TIERS: { name: string; color: string }[] = [
+  { name: '', color: '#888' },
+  { name: 'Common', color: '#A3A6AE' },
+  { name: 'Uncommon', color: '#63BF7A' },
+  { name: 'Rare', color: '#4C9AEF' },
+  { name: 'Epic', color: '#A887F5' },
+  { name: 'Legendary', color: '#E9C25B' },
+];
+const GROUP_ICON: Record<string, string> = { trees: 'grove', focus: 'focus', tasks: 'tasks', streak: 'flame', discipline: 'shield', collection: 'star' };
+
+/** A milestone's medal: a hexagon in its tier's colour around its group's icon. */
+export function Medal({ tier, group, size = 48, locked }: { tier: number; group: string; size?: number; locked?: boolean }) {
+  const c = locked ? '#5E5D58' : TIERS[tier]?.color ?? '#888';
+  return (
+    <svg class="medal" viewBox="0 0 48 48" width={size} height={size} aria-hidden="true">
+      <path d="M24 2.5 42.6 13.25v21.5L24 45.5 5.4 34.75v-21.5z" fill={c} fill-opacity={locked ? 0.08 : 0.16} stroke={c} stroke-width="2" stroke-linejoin="round" />
+      {tier >= 4 && !locked && <path d="M24 7.5 38.3 15.75v16.5L24 40.5 9.7 32.25v-16.5z" fill="none" stroke={c} stroke-opacity=".45" stroke-width="1" />}
+      <svg x="13" y="13" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={c} stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d={paths[GROUP_ICON[group] ?? 'rewards']} />
+      </svg>
+    </svg>
+  );
+}
+
 export function Toggle({ on, onChange, label, sub }: { on: boolean; onChange: (v: boolean) => void; label: ComponentChildren; sub?: ComponentChildren }) {
   return (
     <label class="toggle-row">
@@ -246,7 +287,7 @@ export function Ring({ value, max, size = 132, stroke = 12, color = 'var(--lime)
       <svg width={size} height={size}>
         <circle cx={size / 2} cy={size / 2} r={r} stroke="var(--ink-800)" stroke-width={stroke} fill="none" />
         <circle
-          cx={size / 2} cy={size / 2} r={r} stroke={color} stroke-width={stroke} fill="none" stroke-linecap="round"
+          cx={size / 2} cy={size / 2} r={r} stroke={color} stroke-width={stroke} fill="none" stroke-linecap={frac > 0 ? 'round' : 'butt'}
           stroke-dasharray={`${c * frac} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} class="ring-arc"
         />
       </svg>

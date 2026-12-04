@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"maps"
 	"math/big"
 	"net/http"
 	"strconv"
@@ -264,7 +263,10 @@ func (s *Server) freshUser(id int64) (*User, error) {
 	a := s.completeDueSessions(u)
 	b := s.penalizeOverdue(u)
 	c := s.rollover(u)
-	if a || b || c {
+	d := s.settleCheckpoints(u)
+	// Last, so a session or clean day that just settled counts toward its milestone now.
+	ach := s.grantAchievements(u)
+	if a || b || c || d || ach {
 		s.hub.notify(id)
 	}
 	return u, nil
@@ -298,6 +300,9 @@ type DaySummary struct {
 	Hours     map[string][]int `json:"hours"` // device -> 24 buckets of seconds
 	ReelLimit *int             `json:"reelLimit"`
 	Result    string           `json:"result"`
+	// Targets is seconds per app for the day, only in /history: the client maps them to
+	// categories (catalog, overrides and its own guesses) to stack each day by category.
+	Targets map[string]int `json:"targets,omitempty"`
 }
 
 func (s *Server) daySummary(u *User, date string, withApps bool) DaySummary {
@@ -380,7 +385,7 @@ type Task struct {
 	DoneAt      int64  `json:"doneAt"`
 	Penalized   bool   `json:"penalized"`
 	DebtCleared bool   `json:"debtCleared"`
-	Kind        string `json:"kind"` // '' | goal (a missed focus goal's debt)
+	Kind        string `json:"kind"` // '' | goal (a missed focus goal's debt) | coach (a missed checkpoint)
 }
 
 func (s *Server) tasks(userID int64, all bool) []Task {
@@ -476,6 +481,8 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request, a authed) (any, e
 		// Display only, so it stays out of Enforce: no device enforces anything by species.
 		"focusSpecies": focusSpecies,
 		"devices":      s.deviceList(u.ID),
+		"achievements": s.achievements(u),
+		"coach":        s.coach(u, e, wallet),
 		"stats": map[string]any{
 			"sessions": sessions, "focusMinutes": minutes, "tasksDone": tasksDone, "withered": withered,
 			"focusGoal": u.Rules.DailyFocusGoal,
@@ -494,11 +501,14 @@ func (s *Server) putRules(w http.ResponseWriter, r *http.Request, a authed) (any
 	}
 	// Decoded over what the user would have tomorrow, so a client sending only the field it
 	// changed doesn't reset the rest to zero (a zeroed penalty would read as a loosening).
-	req := u.Rules
+	// A deep copy, through JSON: Rules holds a *int and slices, and decoding into a shallow copy
+	// wrote straight through them into u.Rules. A raised reel limit then compared equal to
+	// itself in tighten and applied at once, mid-lockdown included.
+	base := u.Rules
 	if u.Pending != nil {
-		req = *u.Pending
+		base = *u.Pending
 	}
-	req.CategoryOverrides = maps.Clone(req.CategoryOverrides)
+	req := parseRules(base.json())
 	if err := readJSON(r, &req); err != nil {
 		return nil, err
 	}
@@ -509,12 +519,20 @@ func (s *Server) putRules(w http.ResponseWriter, r *http.Request, a authed) (any
 	} else if req.Taper.Enabled {
 		req.Taper.Started = u.Rules.Taper.Started
 	}
-	eff, pending := tighten(u.Rules, req, s.catalog.distracting())
-	u.Rules = eff
-	if pending {
-		u.Pending = &req
-		u.PendingFrom = addDays(u.today(), 1)
+	// Outside a hard lock the whole request applies now. During one, only what tightens does;
+	// the looser rest is queued with today's date and rollover applies it as soon as the lock
+	// has ended, so a lockdown can't be switched off from Limits while it is meant to hold.
+	if s.hardLocked(u) {
+		eff, pending := tighten(u.Rules, req, s.catalog.distracting())
+		u.Rules = eff
+		if pending {
+			u.Pending = &req
+			u.PendingFrom = u.today()
+		} else {
+			u.Pending, u.PendingFrom = nil, ""
+		}
 	} else {
+		u.Rules = req
 		u.Pending, u.PendingFrom = nil, ""
 	}
 	if err := s.saveUserState(u); err != nil {
@@ -648,6 +666,24 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, a authed) (any,
 	out := []DaySummary{}
 	for d := from; d <= today; d = addDays(d, 1) {
 		out = append(out, s.daySummary(u, d, false))
+	}
+	idx := map[string]int{}
+	for i, d := range out {
+		idx[d.Date] = i
+	}
+	if rows, err := s.db.Query(`SELECT date, target, SUM(seconds) FROM usage WHERE user_id=? AND date>=? AND date<=? GROUP BY date, target`, u.ID, from, today); err == nil {
+		for rows.Next() {
+			var d, t string
+			var sec int
+			_ = rows.Scan(&d, &t, &sec)
+			if i, ok := idx[d]; ok && sec > 0 {
+				if out[i].Targets == nil {
+					out[i].Targets = map[string]int{}
+				}
+				out[i].Targets[t] = sec
+			}
+		}
+		rows.Close()
 	}
 	// Totals per app over the whole range, for the period breakdown.
 	apps := []UsageRow{}
@@ -1013,7 +1049,7 @@ func (s *Server) patchTask(w http.ResponseWriter, r *http.Request, a authed) (an
 	resp := map[string]any{"ok": true}
 	// A goal debt isn't work that can be ticked off: ticking it would be a free way out of the
 	// lockdown a missed goal earned. Only focus (or forgiveness) clears it.
-	if t.Kind == "goal" && (req.Status != nil || req.Due != nil) {
+	if (t.Kind == "goal" || t.Kind == "coach") && (req.Status != nil || req.Due != nil) {
 		return nil, forbidden("This one clears with a 25-minute focus session.")
 	}
 	if req.Title != nil && strings.TrimSpace(*req.Title) != "" {

@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { act, api, catalog, state } from '../api';
+import { act, api, catalog, say, state } from '../api';
 import { Button, Chips, Field, Icon, PageHead, Panel, Sheet, Stepper, Toggle } from '../components/ui';
 import { haptic } from '../bridge';
 import { categoryName, cls, distractingCategories, dur, plural, swatch, swatchText, targetInfo } from '../lib';
@@ -8,18 +8,19 @@ import type { Penalties, Rules } from '../types';
 
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 
-// One tap for a whole set of consequences. Anything looser than today's still waits for
-// midnight (server tighten), so picking Gentle mid-lockdown changes nothing until tomorrow.
+// One tap for a whole set of consequences. Saved rules apply at once, except that during a focus
+// round or a lockdown anything looser waits for it to end (server putRules), so picking Gentle
+// mid-lockdown changes nothing until the lockdown is worked off.
 const PRESETS: { id: string; name: string; sub: string; p: Penalties }[] = [
-  { id: 'gentle', name: 'Gentle', sub: 'Small costs, no lockdowns', p: { overdueReels: 3, overdueCoins: 10, giveUpCoins: 5, giveUpReels: 2, missedGoalCoins: 10, missedGoalReels: 2, breaksLost: 5, escalate: false, lockdown: false, goalLockdown: false } },
-  { id: 'firm', name: 'Firm', sub: 'Overdue tasks lock down', p: { overdueReels: 5, overdueCoins: 15, giveUpCoins: 10, giveUpReels: 3, missedGoalCoins: 20, missedGoalReels: 5, breaksLost: 10, escalate: true, lockdown: true, goalLockdown: false } },
-  { id: 'harsh', name: 'Harsh', sub: 'Missed goals lock down too', p: { overdueReels: 10, overdueCoins: 40, giveUpCoins: 25, giveUpReels: 5, missedGoalCoins: 40, missedGoalReels: 10, breaksLost: 20, escalate: true, lockdown: true, goalLockdown: true } },
+  { id: 'gentle', name: 'Gentle', sub: 'Small costs, no lockdowns', p: { overdueReels: 3, overdueCoins: 10, giveUpCoins: 5, giveUpReels: 2, missedGoalCoins: 10, missedGoalReels: 2, breaksLost: 5, escalate: false, lockdown: false, goalLockdown: false, coachLockdown: false } },
+  { id: 'firm', name: 'Firm', sub: 'Overdue tasks lock down', p: { overdueReels: 5, overdueCoins: 15, giveUpCoins: 10, giveUpReels: 3, missedGoalCoins: 20, missedGoalReels: 5, breaksLost: 10, escalate: true, lockdown: true, goalLockdown: false, coachLockdown: false } },
+  { id: 'harsh', name: 'Harsh', sub: 'Missed goals and checkpoints lock down', p: { overdueReels: 10, overdueCoins: 40, giveUpCoins: 25, giveUpReels: 5, missedGoalCoins: 40, missedGoalReels: 10, breaksLost: 20, escalate: true, lockdown: true, goalLockdown: true, coachLockdown: true } },
 ];
 const samePenalties = (a: Penalties, b: Penalties) => (Object.keys(b) as (keyof Penalties)[]).every((k) => a[k] === b[k]);
 
 export function Limits() {
   const s = state.value!;
-  // Edit what tomorrow will be, so a queued loosening isn't silently overwritten by today's rules.
+  // Edit what will apply once the lock ends, so a queued loosening isn't silently overwritten.
   const base = s.pending ?? s.rules;
   const [r, setR] = useState<Rules>(clone(base));
   const [picking, setPicking] = useState(false);
@@ -38,6 +39,7 @@ export function Limits() {
     setBusy(false);
     if (res) {
       if (res.pending) alertPending(res.pendingFrom);
+      else say('Saved. It applies now, on every device.', 'good');
     }
   };
   const [pendingNote, setPendingNote] = useState('');
@@ -55,15 +57,15 @@ export function Limits() {
 
   return (
     <div class="page">
-      <PageHead title="Limits" sub="One rule set for every device. Stricter changes apply now; looser ones wait until tomorrow." />
+      <PageHead title="Limits" sub="One rule set for every device. Changes apply the moment you save them." />
       {(pendingNote || s.pending) && (
         <Panel tone="lime">
-          <p><b>Queued for {pendingNote || s.pendingFrom}.</b> Part of this loosens a limit, so today keeps the stricter version until midnight.</p>
+          <p><b>Waiting for the {s.enforce.lockdown.active ? 'lockdown' : 'focus round'} to end.</b> Part of this loosens a rule, and nothing loosens while a {s.enforce.lockdown.active ? 'lockdown' : 'focus round'} is holding. It applies by itself the moment it ends.</p>
         </Panel>
       )}
 
       <div class="rules">
-        <Rule id="reels" icon="reel" hue="#FF7A3D" title="Daily reels" open={openId === 'reels'} onToggle={toggleOpen}
+        <Rule id="reels" icon="reel" hue="#F07A45" title="Daily reels" open={openId === 'reels'} onToggle={toggleOpen}
           value={r.reelLimit === null ? 'Off' : r.reelLimit === 0 ? 'None at all' : `${r.reelLimit} a day`}
           sub={r.taper.enabled ? `Tapering ${r.taper.weeklyDrop}% a week to ${r.taper.goal}` : 'Phone and browsers share one count'}>
           <Chips
@@ -81,7 +83,7 @@ export function Limits() {
           )}
         </Rule>
 
-        <Rule id="apps" icon="clock" hue="#60A5FA" title="App & site limits" open={openId === 'apps'} onToggle={toggleOpen}
+        <Rule id="apps" icon="clock" hue="#4C9AEF" title="App & site limits" open={openId === 'apps'} onToggle={toggleOpen}
           value={r.appLimits.length ? plural(r.appLimits.length, 'app') : 'None'}
           sub={r.appLimits.length ? r.appLimits.slice(0, 3).map((l) => `${targetInfo(l.target).name} ${l.minutes}m`).join(' · ') : 'One daily budget per app, across devices'}>
           <div class="limit-edit">
@@ -101,7 +103,7 @@ export function Limits() {
           <span class="muted small">0 minutes blocks it all day. A YouTube limit covers the app, the site and any desktop client.</span>
         </Rule>
 
-        <Rule id="quiet" icon="snow" hue="#A78BFA" title="Quiet hours" open={openId === 'quiet'} onToggle={toggleOpen}
+        <Rule id="quiet" icon="snow" hue="#A887F5" title="Quiet hours" open={openId === 'quiet'} onToggle={toggleOpen}
           value={r.quiet.enabled ? `${r.quiet.from} – ${r.quiet.to}` : 'Off'}
           sub={r.quiet.enabled ? [r.quiet.blockReels && 'reels', ...r.quiet.categories.map(categoryName)].filter(Boolean).join(', ').toLowerCase() + ' closed' : 'Close distractions every night'}>
           <Toggle on={r.quiet.enabled} onChange={(v) => set((x) => { x.quiet.enabled = v; if (!x.quiet.from) { x.quiet.from = '23:00'; x.quiet.to = '07:00'; } })} label="Every night" />
@@ -117,15 +119,16 @@ export function Limits() {
           )}
         </Rule>
 
-        <Rule id="focus" icon="focus" hue="#5BE3A6" title="Focus" open={openId === 'focus'} onToggle={toggleOpen}
+        <Rule id="focus" icon="focus" hue="#63BF7A" title="Focus & coach" open={openId === 'focus'} onToggle={toggleOpen}
           value={r.dailyFocusGoal ? `${r.dailyFocusGoal} min a day` : 'No goal'}
           sub={`Sessions block ${r.focusCategories.map(categoryName).join(', ').toLowerCase() || 'nothing'}`}>
           <div class="row between"><span>Daily goal<span class="muted small block">Hit it: +25 coins, +10 min. Miss it: see Consequences.</span></span><Stepper value={r.dailyFocusGoal} onChange={(v) => set((x) => { x.dailyFocusGoal = v; })} min={0} max={600} step={25} suffix="m" /></div>
+          <Toggle on={r.penalties.coachLockdown} onChange={(v) => set((x) => { x.penalties.coachLockdown = v; })} label="Hold me to the coach's checkpoints" sub="30% of the goal by noon, 65% by 4 PM, 90% by 8 PM. Miss one and distractions lock on every device until a 25-minute session makes it up." />
           <span class="muted small">A session blocks:</span>
           <Chips multi options={distractingCategories().map((c) => ({ value: c, label: categoryName(c) }))} value={r.focusCategories} onChange={(v) => set((x) => { x.focusCategories = v; })} />
         </Rule>
 
-        <Rule id="cons" icon="lock" hue="#FB7185" title="Consequences" open={openId === 'cons'} onToggle={toggleOpen}
+        <Rule id="cons" icon="lock" hue="#E5584F" title="Consequences" open={openId === 'cons'} onToggle={toggleOpen}
           value={preset?.name ?? 'Custom'}
           sub={`Overdue −${r.penalties.overdueCoins} · give up −${r.penalties.giveUpCoins} · missed goal −${r.penalties.missedGoalCoins}${r.penalties.lockdown ? ' · lockdowns on' : ''}`}>
           <div class="severity">
@@ -202,7 +205,7 @@ function TargetPicker({ open, onClose, onPick, taken }: { open: boolean; onClose
       <div class="picker-list">
         {list.map((t) => (
           <button key={t.id} class="picker-row" onClick={() => onPick(t.id)}>
-            <span class="app-badge" style={{ background: swatch(t.id) }}>{t.name.charAt(0)}</span>
+            <span class="app-badge" style={{ background: swatch(t.id), color: swatchText(t.id) }}>{t.name.charAt(0)}</span>
             <span class="grow">{t.name}</span>
             <span class="muted small">{categoryName(t.category)}</span>
           </button>

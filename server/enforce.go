@@ -103,7 +103,7 @@ func (s *Server) activeFocus(userID int64) *FocusState {
 func (s *Server) lockdown(u *User) LockdownState {
 	ld := LockdownState{Tasks: []string{}, Categories: []string{}}
 	p := u.Rules.Penalties
-	if !p.Lockdown && !p.GoalLockdown {
+	if !p.Lockdown && !p.GoalLockdown && !p.CoachLockdown {
 		return ld
 	}
 	rows, err := s.db.Query(`SELECT title, kind FROM tasks WHERE user_id=? AND status='open' AND penalized=1 AND debt_cleared=0 ORDER BY due`, u.ID)
@@ -114,7 +114,7 @@ func (s *Server) lockdown(u *User) LockdownState {
 	for rows.Next() {
 		var t, kind string
 		_ = rows.Scan(&t, &kind)
-		if (kind == "goal" && p.GoalLockdown) || (kind != "goal" && p.Lockdown) {
+		if (kind == "goal" && p.GoalLockdown) || (kind == "coach" && p.CoachLockdown) || (kind == "" && p.Lockdown) {
 			ld.Tasks = append(ld.Tasks, t)
 		}
 	}
@@ -123,6 +123,20 @@ func (s *Server) lockdown(u *User) LockdownState {
 		ld.Categories = s.catalog.distractingList()
 	}
 	return ld
+}
+
+// hardLocked mirrors Policy.hardLocked on the phone: a strict focus round in a work phase, or
+// a lockdown. While it holds, no rule change may loosen anything (putRules, rollover).
+func (s *Server) hardLocked(u *User) bool {
+	if f := s.activeFocus(u.ID); f != nil && f.Strict {
+		now := nowMs()
+		for _, p := range f.Phases {
+			if p.Kind == "work" && now >= p.Start && now < p.End {
+				return true
+			}
+		}
+	}
+	return s.lockdown(u).Active
 }
 
 func (s *Server) reelsByDevice(userID int64, date string) map[int64]int {
@@ -392,7 +406,9 @@ func (s *Server) rollover(u *User) bool {
 	if u.Settled < yesterday { // offline for weeks: skip the gap rather than settle it all
 		u.Settled = yesterday
 	}
-	if u.Pending != nil && u.PendingFrom != "" && today >= u.PendingFrom {
+	// Queued rules wait only for a hard lock to end (putRules). The day boundary no longer
+	// matters, but a lock still does: applying mid-lock would loosen the lock itself.
+	if u.Pending != nil && u.PendingFrom != "" && today >= u.PendingFrom && !s.hardLocked(u) {
 		u.Rules = *u.Pending
 		u.Pending, u.PendingFrom = nil, ""
 		changed = true

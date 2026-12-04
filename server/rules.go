@@ -8,9 +8,12 @@ import (
 	"strings"
 )
 
-// Rules are the one synced policy every device enforces. They follow the rule the Android app
-// always had: a change that tightens applies now, a change that loosens waits until tomorrow.
-// Without that, "raise my limit" is an in-app off switch the moment a craving hits.
+// Rules are the one synced policy every device enforces. A change applies the moment it is
+// saved, looser or stricter (the user asked for that: "queued for tomorrow" read as the app
+// ignoring them). The one exception is a hard lock, a strict focus round's work phase or a
+// lockdown: then only the stricter part applies and the rest waits until the lock ends (see
+// putRules and rollover), so loosening a rule can't switch off a lock that is meant to end on
+// its own. tighten is what computes that stricter part.
 type AppLimit struct {
 	Target  string `json:"target"`
 	Minutes int    `json:"minutes"`
@@ -37,6 +40,9 @@ type Penalties struct {
 	// Escalate: each repeat offence within 7 days costs one more multiple (x2, then x3).
 	Escalate   bool `json:"escalate"`
 	BreaksLost int  `json:"breaksLost"` // earned break minutes forfeited per offence
+	// CoachLockdown: a missed coach checkpoint (coach.go: by noon, 4 PM and 8 PM a share of the
+	// focus goal must be done) locks distractions until a 25-minute session makes it up.
+	CoachLockdown bool `json:"coachLockdown"`
 }
 
 type Taper struct {
@@ -195,6 +201,7 @@ func tighten(cur, req Rules, distracting map[string]bool) (eff Rules, pending bo
 	p.MissedGoalReels = max(cur.Penalties.MissedGoalReels, req.Penalties.MissedGoalReels)
 	p.GoalLockdown = cur.Penalties.GoalLockdown || req.Penalties.GoalLockdown
 	p.Escalate = cur.Penalties.Escalate || req.Penalties.Escalate
+	p.CoachLockdown = cur.Penalties.CoachLockdown || req.Penalties.CoachLockdown
 	p.BreaksLost = max(cur.Penalties.BreaksLost, req.Penalties.BreaksLost)
 
 	// Lowering the focus goal shrinks what a missed goal is judged against, so with a goal

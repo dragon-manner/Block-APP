@@ -1,12 +1,12 @@
 import { createContext } from 'preact';
-import { useContext, useEffect, useState } from 'preact/hooks';
+import { useContext, useEffect, useMemo, useState } from 'preact/hooks';
 import { api, catalog, deviceNames, state } from '../api';
 import { go } from '../nav';
-import { Bars, Button, Chips, Count, Empty, Icon, Legend, PageHead, Panel, Sheet, Split } from '../components/ui';
-import { Flow, Heatmap, Stat, Treemap, Trend, Wheel, type FlowLink, type FlowNode, type WheelGroup } from '../components/charts';
+import { Button, Count, Empty, Icon, Legend, PageHead, Panel, Seg, Sheet, Split } from '../components/ui';
+import { Columns, Flow, Stat, Treemap, Wheel, through, type Col, type FlowNode, type FlowPath, type WheelGroup } from '../components/charts';
 import { Forest } from '../components/Forest';
 import { Tree } from '../components/Tree';
-import { addDays, catInk, categoryName, cls, dateLabel, deviceFill, deviceInk, distractingCategories, dur, plural, swatch, swatchText, targetInfo } from '../lib';
+import { BUCKETS, addDays, bucketOf, catInk, categoryName, cls, dateLabel, deviceFill, deviceInk, dur, plural, swatch, swatchText, targetInfo, type Bucket } from '../lib';
 import type { DaySummary, SessionRow, UsageRow } from '../types';
 
 type Range = 'day' | 'week' | 'month';
@@ -16,13 +16,65 @@ export function Insights() {
   const [date, setDate] = useState(state.value!.enforce.date);
   return (
     <div class="page">
-      <PageHead title="Insights" sub="Every device in one picture: where the time goes, how it connects, and what's growing." right={<Chips options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} value={range} onChange={setRange} />} />
+      <PageHead title="Insights" sub="Every device in one picture: where the time goes, how it connects, and how it compares." right={<Seg options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} value={range} onChange={setRange} />} />
       {range === 'day' ? <DayView date={date} setDate={setDate} /> : <PeriodView key={range} days={range === 'week' ? 7 : 30} onPickDay={(d) => { setDate(d); setRange('day'); }} />}
     </div>
   );
 }
 
 // ---- Shaping the data ----------------------------------------------------------------------------
+
+const hourName = (h: number) => (h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`);
+const hourShort = (h: number) => (h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`);
+const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
+
+const PARTS = [
+  { id: 'night', label: 'Night', from: 0, to: 6, color: '#7C83D6' },
+  { id: 'morning', label: 'Morning', from: 6, to: 12, color: '#D9A13A' },
+  { id: 'afternoon', label: 'Afternoon', from: 12, to: 18, color: '#2FB5A0' },
+  { id: 'evening', label: 'Evening', from: 18, to: 24, color: '#D46A9A' },
+];
+
+function sumHours(hours: Record<string, number[]>) {
+  const out = Array(24).fill(0);
+  for (const hrs of Object.values(hours)) hrs.forEach((v, i) => (out[i] += v || 0));
+  return out;
+}
+
+function sumDeviceHours(days: DaySummary[]) {
+  const out: Record<string, number[]> = {};
+  for (const d of days) for (const [dev, hrs] of Object.entries(d.hours)) {
+    const o = (out[dev] ??= Array(24).fill(0));
+    hrs.forEach((v, i) => (o[i] += v || 0));
+  }
+  return out;
+}
+
+function byCategory(targets: Record<string, number> | undefined) {
+  const m: Record<string, number> = {};
+  for (const [t, v] of Object.entries(targets ?? {})) {
+    const c = targetInfo(t).category;
+    m[c] = (m[c] ?? 0) + v;
+  }
+  return m;
+}
+
+function byBucket(cats: Record<string, number>) {
+  const m: Record<Bucket, number> = { productive: 0, neutral: 0, distracting: 0 };
+  for (const [c, v] of Object.entries(cats)) m[bucketOf(c)] += v;
+  return m;
+}
+
+function appCats(apps: UsageRow[]) {
+  const m: Record<string, number> = {};
+  for (const a of apps) {
+    const c = targetInfo(a.target, a.name).category;
+    m[c] = (m[c] ?? 0) + a.seconds;
+  }
+  return m;
+}
+
+const catOrder = () => catalog.value.categories.map((c) => c.id);
 
 function wheelGroups(apps: UsageRow[]): WheelGroup[] {
   const by = new Map<string, WheelGroup>();
@@ -44,117 +96,111 @@ function wheelGroups(apps: UsageRow[]): WheelGroup[] {
     });
 }
 
-const BUCKETS = [
-  { id: 'night', label: 'Night', from: 0, to: 6, color: '#818CF8' },
-  { id: 'morning', label: 'Morning', from: 6, to: 12, color: '#FBBF24' },
-  { id: 'afternoon', label: 'Afternoon', from: 12, to: 18, color: '#2DD4BF' },
-  { id: 'evening', label: 'Evening', from: 18, to: 24, color: '#F472B6' },
-];
-
-/** When → device → category → app. Hour buckets only exist per device, so the time column is
- *  scaled to each device's app total: the hours say when, the apps say how much. */
-function flowData(apps: UsageRow[], hours: Record<string, number[]>): { columns: FlowNode[][]; links: FlowLink[] } {
-  const devs = new Map<string, number>();
-  const cats = new Map<string, number>();
-  for (const a of apps) {
-    const c = targetInfo(a.target, a.name).category;
-    cats.set(c, (cats.get(c) ?? 0) + a.seconds);
-    for (const [d, v] of Object.entries(a.byDevice)) devs.set(d, (devs.get(d) ?? 0) + v);
-  }
-  const top = [...apps].sort((a, b) => b.seconds - a.seconds).slice(0, 9);
-  const topIds = new Set(top.map((a) => a.target));
-  const links = new Map<string, FlowLink>();
-  const add = (from: string, to: string, v: number) => {
-    if (v <= 0) return;
-    const k = from + '>' + to;
-    const l = links.get(k) ?? { from, to, value: 0 };
-    l.value += v;
-    links.set(k, l);
-  };
-  const usedBuckets = new Set<string>();
-  for (const [d, total] of devs) {
-    const hrs = hours[d];
-    const sum = hrs?.reduce((s, v) => s + (v || 0), 0) ?? 0;
-    if (!sum) continue;
-    for (const b of BUCKETS) {
-      const v = hrs.slice(b.from, b.to).reduce((s, x) => s + (x || 0), 0) * (total / sum);
-      if (v > 0) { add('t:' + b.id, 'd:' + d, v); usedBuckets.add(b.id); }
-    }
-  }
-  let rest = 0;
-  for (const a of apps) {
-    const c = targetInfo(a.target, a.name).category;
-    for (const [d, v] of Object.entries(a.byDevice)) add('d:' + d, 'c:' + c, v);
-    if (topIds.has(a.target)) add('c:' + c, 'a:' + a.target, a.seconds);
-    else {
-      add('c:' + c, 'a:rest', a.seconds);
-      rest += a.seconds;
-    }
-  }
-  const catOrder = [...cats.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]);
-  const appNodes: FlowNode[] = top
-    .sort((a, b) => catOrder.indexOf(targetInfo(a.target, a.name).category) - catOrder.indexOf(targetInfo(b.target, b.name).category) || b.seconds - a.seconds)
-    .map((a) => ({ id: 'a:' + a.target, label: targetInfo(a.target, a.name).name, ink: catInk(targetInfo(a.target, a.name).category) }));
-  if (rest > 0) appNodes.push({ id: 'a:rest', label: 'Everything else', ink: catInk('other') });
-  const time: FlowNode[] = BUCKETS.filter((b) => usedBuckets.has(b.id)).map((b) => ({ id: 't:' + b.id, label: b.label, ink: { color: b.color, hatch: false, slot: 0, text: '#000' } }));
-  const columns: FlowNode[][] = [
-    [...devs.entries()].sort((a, b) => b[1] - a[1]).map(([d]) => ({ id: 'd:' + d, label: deviceNames.value[d] ?? 'Removed device', ink: deviceInk(d) })),
-    catOrder.map((c) => ({ id: 'c:' + c, label: categoryName(c), ink: catInk(c) })),
-    appNodes,
-  ];
-  if (time.length) columns.unshift(time);
-  return { columns, links: [...links.values()] };
-}
-
 function treemapItems(apps: UsageRow[]) {
-  return [...apps].sort((a, b) => b.seconds - a.seconds).slice(0, 18).map((a) => {
+  return [...apps].sort((a, b) => b.seconds - a.seconds).slice(0, 20).map((a) => {
     const t = targetInfo(a.target, a.name);
     return { id: a.target, label: t.name, sub: categoryName(t.category), value: a.seconds, ink: catInk(t.category) };
   });
 }
 
-const hourName = (h: number) => (h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`);
-
-function notes(apps: UsageRow[], total: number, hours: number[], byDevice: Record<string, number>): { big: string; text: string }[] {
-  const out: { big: string; text: string }[] = [];
-  if (!total) return out;
-  const top = [...apps].sort((a, b) => b.seconds - a.seconds)[0];
-  if (top) out.push({ big: `${Math.round((top.seconds / total) * 100)}%`, text: `went to ${targetInfo(top.target, top.name).name}, your most-used app or site.` });
-  const dis = new Set(distractingCategories());
-  const d = apps.filter((a) => dis.has(targetInfo(a.target, a.name).category)).reduce((s, a) => s + a.seconds, 0);
-  out.push({ big: `${Math.round((d / total) * 100)}%`, text: `was spent on distracting categories (${dur(d)}).` });
-  const peak = hours.indexOf(Math.max(...hours));
-  if (hours[peak] > 0) out.push({ big: hourName(peak), text: `is your heaviest hour, ${dur(hours[peak])} in total.` });
-  const devs = Object.entries(byDevice).sort((a, b) => b[1] - a[1]);
-  if (devs.length > 1) out.push({ big: `${Math.round((devs[0][1] / total) * 100)}%`, text: `of it was on ${deviceNames.value[devs[0][0]] ?? 'one device'}.` });
-  return out;
+/** Paths for the Sankey: one per app per device (per part of the day, when there are hours).
+ *  The top apps get their own node; the rest fold into one node per category, named for what's
+ *  in it, so nothing lands in an anonymous "everything else". */
+function flowModel(apps: UsageRow[], hours: Record<string, number[]>, withTime: boolean, topN: number) {
+  const sorted = [...apps].filter((a) => a.seconds > 0).sort((a, b) => b.seconds - a.seconds);
+  const top = new Set(sorted.slice(0, topN).map((a) => a.target));
+  const share: Record<string, number[]> = {};
+  for (const [d, hrs] of Object.entries(hours)) {
+    const tot = hrs.reduce((s, v) => s + (v || 0), 0);
+    if (tot > 0) share[d] = PARTS.map((p) => hrs.slice(p.from, p.to).reduce((s, v) => s + (v || 0), 0) / tot);
+  }
+  const paths: FlowPath[] = [];
+  const restCount: Record<string, string[]> = {};
+  const devs = new Map<string, number>(), cats = new Map<string, number>(), appVal = new Map<string, number>(), parts = new Set<string>();
+  for (const a of sorted) {
+    const t = targetInfo(a.target, a.name);
+    const node = top.has(a.target) ? 'a:' + a.target : 'r:' + t.category;
+    if (!top.has(a.target)) (restCount[t.category] ??= []).push(a.target);
+    cats.set(t.category, (cats.get(t.category) ?? 0) + a.seconds);
+    appVal.set(node, (appVal.get(node) ?? 0) + a.seconds);
+    for (const [d, v] of Object.entries(a.byDevice)) {
+      if (v <= 0) continue;
+      devs.set(d, (devs.get(d) ?? 0) + v);
+      const sh = withTime ? share[d] : undefined;
+      if (sh) {
+        PARTS.forEach((p, i) => {
+          if (sh[i] > 0.001) {
+            paths.push({ keys: ['t:' + p.id, 'd:' + d, 'c:' + t.category, node], value: v * sh[i] });
+            parts.add(p.id);
+          }
+        });
+      } else paths.push({ keys: ['d:' + d, 'c:' + t.category, node], value: v });
+    }
+  }
+  const order = catOrder();
+  const catList = [...cats.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]);
+  const appNodes: FlowNode[] = [...appVal.keys()]
+    .sort((a, b) => {
+      const ca = a.startsWith('r:') ? a.slice(2) : targetInfo(a.slice(2)).category;
+      const cb = b.startsWith('r:') ? b.slice(2) : targetInfo(b.slice(2)).category;
+      return catList.indexOf(ca) - catList.indexOf(cb) || (a.startsWith('r:') ? 1 : 0) - (b.startsWith('r:') ? 1 : 0) || appVal.get(b)! - appVal.get(a)!;
+    })
+    .map((id) => id.startsWith('r:')
+      ? { id, label: `+${restCount[id.slice(2)].length} ${categoryName(id.slice(2)).split(' ')[0].toLowerCase()}`, ink: catInk(id.slice(2)) }
+      : { id, label: targetInfo(id.slice(2), apps.find((x) => x.target === id.slice(2))?.name).name, ink: catInk(targetInfo(id.slice(2)).category) });
+  void order;
+  const columns: FlowNode[][] = [
+    [...devs.entries()].sort((a, b) => b[1] - a[1]).map(([d]) => ({ id: 'd:' + d, label: deviceNames.value[d] ?? 'Removed device', ink: deviceInk(d) })),
+    catList.map((c) => ({ id: 'c:' + c, label: categoryName(c), ink: catInk(c) })),
+    appNodes,
+  ];
+  if (withTime && parts.size) columns.unshift(PARTS.filter((p) => parts.has(p.id)).map((p) => ({ id: 't:' + p.id, label: p.label, ink: { color: p.color, hatch: false, slot: 0, text: '#000' } })));
+  return { columns, paths, restCount };
 }
 
-function sumHours(hours: Record<string, number[]>) {
-  const out = Array(24).fill(0);
-  for (const hrs of Object.values(hours)) hrs.forEach((v, i) => (out[i] += v || 0));
+type Note = { big: string; text: string; tone?: 'good' | 'bad' | 'muted' };
+
+function dayNotes(apps: UsageRow[], total: number, hours: number[], byDevice: Record<string, number>): Note[] {
+  const out: Note[] = [];
+  if (!total) return out;
+  const top = [...apps].sort((a, b) => b.seconds - a.seconds)[0];
+  if (top) out.push({ big: `${pct(top.seconds, total)}%`, text: `went to ${targetInfo(top.target, top.name).name}, the most-used app or site.` });
+  const b = byBucket(appCats(apps));
+  out.push({ big: `${pct(b.distracting, total)}%`, text: `was distracting (${dur(b.distracting)}); ${pct(b.productive, total)}% was work and study (${dur(b.productive)}).`, tone: b.distracting > b.productive ? 'bad' : 'good' });
+  const peak = hours.indexOf(Math.max(...hours));
+  if (hours[peak] > 0) out.push({ big: hourName(peak), text: `was the heaviest hour, ${dur(hours[peak])} in total.` });
+  const devs = Object.entries(byDevice).sort((a, b) => b[1] - a[1]);
+  if (devs.length > 1) out.push({ big: `${pct(devs[0][1], total)}%`, text: `of it was on ${deviceNames.value[devs[0][0]] ?? 'one device'}.` });
   return out;
 }
 
 // ---- Pieces ----------------------------------------------------------------------------------
 
+/** More work is good news and more distraction bad; neutral apps get no verdict. */
+const trendTone = (category: string, delta: number) => {
+  const b = bucketOf(category);
+  return b === 'neutral' ? 'muted' : (b === 'productive') === delta > 0 ? 'good' : 'bad';
+};
+
 // Any node, slice, tile or row opens the drill-down; the period view sets how far back it looks.
 const PickCtx = createContext<(id: string) => void>(() => {});
 
-function AppTable({ apps, total }: { apps: UsageRow[]; total: number }) {
+function AppTable({ apps, total, before }: { apps: UsageRow[]; total: number; before?: Record<string, number> }) {
   const pick = useContext(PickCtx);
   if (apps.length === 0) return <Empty icon="insights" title="Nothing recorded" />;
   return (
     <div class="app-table">
       {apps.map((a) => {
         const t = targetInfo(a.target, a.name);
+        const prev = before?.[a.target];
+        const delta = prev !== undefined && prev > 300 ? Math.round(((a.seconds - prev) / prev) * 100) : null;
         return (
           <button class="app-row clickable" key={a.target} onClick={() => pick('a:' + a.target)}>
             <span class="app-badge" style={{ background: swatch(a.target), color: swatchText(a.target) }}>{t.name.charAt(0)}</span>
             <div class="grow">
               <div class="row between">
-                <span>{t.name} <span class="muted small">{categoryName(t.category)}</span></span>
-                <span class="num">{dur(a.seconds)} <span class="muted small">{total ? Math.round((a.seconds / total) * 100) : 0}%</span></span>
+                <span class="grow" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.name} <span class="muted small">{categoryName(t.category)}</span></span>
+                <span class="num">{dur(a.seconds)} <span class="muted small">{pct(a.seconds, total)}%</span>{delta !== null && Math.abs(delta) >= 10 && <span class={cls('small', trendTone(t.category, delta))}> {delta > 0 ? '▲' : '▼'}{Math.abs(delta)}%</span>}</span>
               </div>
               <Split parts={Object.entries(a.byDevice).map(([d, v]) => ({ key: d, value: v, color: deviceFill(d), label: deviceNames.value[d] ?? '' }))} />
               {(a.opens > 0 || a.reels > 0) && (
@@ -168,13 +214,13 @@ function AppTable({ apps, total }: { apps: UsageRow[]; total: number }) {
   );
 }
 
-function Notes({ items }: { items: { big: string; text: string }[] }) {
+function Notes({ items }: { items: Note[] }) {
   if (!items.length) return null;
   return (
     <Panel title="What stands out">
       {items.map((n, i) => (
         <div class="insight-note" key={i}>
-          <span class="figure">{n.big}</span>
+          <span class={cls('figure', n.tone)}>{n.big}</span>
           <span class="muted">{n.text}</span>
         </div>
       ))}
@@ -182,46 +228,122 @@ function Notes({ items }: { items: { big: string; text: string }[] }) {
   );
 }
 
-function Connections({ apps, hours }: { apps: UsageRow[]; hours: Record<string, number[]> }) {
-  const pick = useContext(PickCtx);
-  if (!apps.length) return null;
-  const f = flowData(apps, hours);
-  const heads = f.columns.length === 4 ? ['When', 'Device', 'Category', 'App or site'] : ['Device', 'Category', 'App or site'];
+/** Productive, neutral, distracting: the share of the time, in one bar and three figures. */
+function Balance({ cats, total }: { cats: Record<string, number>; total: number }) {
+  const b = byBucket(cats);
   return (
-    <>
-      <Panel title="How it connects" action={<span class="muted small">Hover to trace a path · tap anything for detail</span>}>
-        <Flow columns={f.columns} links={f.links} format={(v) => dur(v)} onPick={pick} heads={heads} />
-      </Panel>
-      <div class="grid-2">
-        <Panel title="Where the time goes" action={<span class="muted small">Tap a slice</span>}>
-          <Wheel groups={wheelGroups(apps)} format={(v) => dur(v)} onPick={pick} />
-        </Panel>
-        <Panel title="Everything at once" action={<span class="muted small">Area is time</span>}>
-          <Treemap items={treemapItems(apps)} format={(v) => dur(v)} tall onPick={pick} />
-        </Panel>
+    <div>
+      <div class="balance" role="img" aria-label={BUCKETS.map((x) => `${x.label} ${pct(b[x.id], total)}%`).join(', ')}>
+        {BUCKETS.filter((x) => b[x.id] > 0).map((x) => (
+          <div key={x.id} style={{ flex: b[x.id], background: x.color }}>{pct(b[x.id], total) >= 12 ? `${pct(b[x.id], total)}%` : ''}</div>
+        ))}
       </div>
-    </>
+      <div class="balance-legend">
+        {BUCKETS.map((x) => (
+          <div key={x.id}>
+            <b>{dur(b[x.id])}</b>
+            <span><i style={{ background: x.color }} />{x.label} · {pct(b[x.id], total)}%</span>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
-function sumDeviceHours(days: DaySummary[]) {
-  const out: Record<string, number[]> = {};
-  for (const d of days) for (const [dev, hrs] of Object.entries(d.hours)) {
-    const o = (out[dev] ??= Array(24).fill(0));
-    hrs.forEach((v, i) => (o[i] += v || 0));
-  }
-  return out;
+function MiniRows({ rows, total, format = dur }: { rows: { id: string; label: string; value: number; color: string }[]; total: number; format?: (v: number) => string }) {
+  return (
+    <div class="mini-rows">
+      {rows.map((r) => (
+        <div class="mini-row" key={r.id}>
+          <i style={{ background: r.color }} />
+          <span>{r.label}</span>
+          <b>{format(r.value)} <span class="muted small">{pct(r.value, total)}%</span></b>
+          <div class="bar"><div style={{ width: `${pct(r.value, total)}%`, background: r.color }} /></div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Connections({ apps, hours }: { apps: UsageRow[]; hours: Record<string, number[]> }) {
+  const pick = useContext(PickCtx);
+  const [sel, setSel] = useState<string | null>(null);
+  const wide = innerWidth >= 640;
+  const model = useMemo(() => flowModel(apps, hours, wide, wide ? 12 : 9), [apps, hours, wide]);
+  if (!apps.length) return null;
+  const heads = model.columns.length === 4 ? ['When', 'Device', 'Category', 'App or site'] : ['Device', 'Category', 'App or site'];
+  const nodes = model.columns.flat();
+  const node = sel ? nodes.find((n) => n.id === sel) : null;
+  const lit = through(model.paths, sel);
+  const selTotal = sel ? lit[sel] ?? 0 : 0;
+  const colOf = (id: string) => model.columns.findIndex((c) => c.some((n) => n.id === id));
+  const kindName: Record<string, string> = { t: 'Part of the day', d: 'Device', c: 'Category', a: 'App or site', r: 'Apps & sites' };
+  return (
+    <Panel title="How it connects" action={<span class="muted small">{sel ? <button class="link small" onClick={() => setSel(null)}>Clear</button> : 'Tap anything to trace it'}</span>}>
+      <Flow columns={model.columns} paths={model.paths} format={(v) => dur(v)} heads={heads} selected={sel} onSelect={setSel} />
+      {node && sel && (
+        <div class="flow-detail" key={sel}>
+          <div>
+            <h4>{kindName[sel[0]]}</h4>
+            <div class="row gap" style={{ alignItems: 'baseline' }}>
+              <i class="dot" style={{ background: node.ink.color }} />
+              <b style={{ fontSize: 17 }}>{node.label}</b>
+              <span class="muted">{dur(selTotal)}</span>
+            </div>
+            {sel.startsWith('r:') ? (
+              <>
+                <p class="muted small mt-s">Smaller {categoryName(sel.slice(2)).toLowerCase()} apps and sites, folded together so the chart stays readable.</p>
+                <MiniRows total={selTotal} rows={model.restCount[sel.slice(2)].map((t) => apps.find((a) => a.target === t)!).sort((a, b) => b.seconds - a.seconds).slice(0, 10).map((a) => ({ id: a.target, label: targetInfo(a.target, a.name).name, value: a.seconds, color: swatch(a.target) }))} />
+              </>
+            ) : (
+              <>
+                {sel.startsWith('t:') && <p class="muted small mt-s">Time of day comes from each device's hourly totals, shared across its apps.</p>}
+                <Button small kind="ghost" class="mt-s" icon="chevR" onClick={() => pick(sel)}>Open details</Button>
+              </>
+            )}
+          </div>
+          <div class="stack" style={{ gap: 12 }}>
+            {model.columns.map((col, ci) => {
+              if (ci === colOf(sel)) return null;
+              const rows = col.filter((n) => (lit[n.id] ?? 0) > 0).map((n) => ({ id: n.id, label: n.label, value: lit[n.id], color: n.ink.color })).sort((a, b) => b.value - a.value).slice(0, 6);
+              if (!rows.length) return null;
+              return (
+                <div key={ci}>
+                  <h4>{heads[ci]}</h4>
+                  <MiniRows rows={rows} total={selTotal} />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function WhereTimeGoes({ apps }: { apps: UsageRow[] }) {
+  const pick = useContext(PickCtx);
+  if (!apps.length) return null;
+  const cats = appCats(apps);
+  const total = apps.reduce((s, a) => s + a.seconds, 0);
+  return (
+    <>
+      <Panel title="Where the time goes" action={<span class="muted small">Tap a slice or a row</span>}>
+        <Balance cats={cats} total={total} />
+        <div class="hr" />
+        <Wheel groups={wheelGroups(apps)} format={(v) => dur(v)} onPick={pick} />
+      </Panel>
+      <Panel title="Everything at once" action={<span class="muted small">Area is time</span>}>
+        <Treemap items={treemapItems(apps)} format={(v) => dur(v)} onPick={pick} />
+      </Panel>
+    </>
+  );
 }
 
 // ---- Drill-down ----------------------------------------------------------------------------------
 
 type TargetData = { target: string; name: string; days: { date: string; seconds: number; opens: number; reels: number; byDevice: Record<string, number> }[]; byDevice: Record<string, number>; seconds: number; opens: number; reels: number; limit: number | null };
 
-const BROWSERS = ['brave', 'chrome', 'chromium', 'firefox', 'edge', 'msedge', 'opera', 'vivaldi', 'zen', 'librewolf', 'floorp', 'thorium', 'sbrowser', 'browser'];
-const isBrowser = (target: string, name: string) => {
-  const s = (target + ' ' + name).toLowerCase();
-  return BROWSERS.some((b) => s.includes(b));
-};
 const isSite = (target: string) => target.startsWith('web:') || !!catalog.value.targets.find((t) => t.id === target)?.domains.length;
 
 function Drill({ id, apps, hours, days, onClose }: { id: string; apps: UsageRow[]; hours: Record<string, number[]>; days: number; onClose: () => void }) {
@@ -234,7 +356,7 @@ function Drill({ id, apps, hours, days, onClose }: { id: string; apps: UsageRow[
   const list = (rows: { id: string; label: string; sub: string; value: number; color: string }[]) => (
     <div class="drill-list">
       {rows.map((r, i) => (
-        <button key={r.id} class="drill-row" style={{ animationDelay: `${i * 0.03}s` }} onClick={() => open(r.id)}>
+        <button key={r.id} class="drill-row" style={{ animationDelay: `${i * 0.02}s` }} onClick={() => open(r.id)}>
           <i style={{ background: r.color }} />
           <span class="grow"><b>{r.label}</b><span class="muted small block">{r.sub}</span></span>
           <span class="num">{dur(r.value)}</span>
@@ -253,24 +375,25 @@ function Drill({ id, apps, hours, days, onClose }: { id: string; apps: UsageRow[
     title = categoryName(key);
     const xs = apps.filter((a) => targetInfo(a.target, a.name).category === key).sort((a, b) => b.seconds - a.seconds);
     const sum = xs.reduce((s, a) => s + a.seconds, 0);
-    body = <><div class="drill-hero" style={{ '--c': catInk(key).color } as any}><span class="big-figure">{dur(sum)}</span><span class="muted">{Math.round((sum / total) * 100)}% of all screen time · {plural(xs.length, 'app')}</span></div>{list(xs.map((a) => appRow(a)))}</>;
+    body = <><div class="drill-hero" style={{ '--c': catInk(key).color } as any}><span class="big-figure">{dur(sum)}</span><span class="muted">{pct(sum, total)}% of all screen time · {plural(xs.length, 'app')}</span></div>{list(xs.map((a) => appRow(a)))}</>;
   } else if (kind === 'd') {
     title = deviceNames.value[key] ?? 'Device';
     const xs = apps.filter((a) => a.byDevice[key]).sort((a, b) => (b.byDevice[key] ?? 0) - (a.byDevice[key] ?? 0));
     const sum = xs.reduce((s, a) => s + (a.byDevice[key] ?? 0), 0);
-    body = <><div class="drill-hero" style={{ '--c': deviceInk(key).color } as any}><span class="big-figure">{dur(sum)}</span><span class="muted">on this device</span></div>{list(xs.slice(0, 15).map((a) => appRow(a, a.byDevice[key] ?? 0)))}</>;
+    const cats = appCats(xs.map((a) => ({ ...a, seconds: a.byDevice[key] ?? 0 })));
+    body = <><div class="drill-hero" style={{ '--c': deviceInk(key).color } as any}><span class="big-figure">{dur(sum)}</span><span class="muted">on this device · {pct(sum, total)}% of the total</span></div><Balance cats={cats} total={sum} />{list(xs.slice(0, 20).map((a) => appRow(a, a.byDevice[key] ?? 0)))}</>;
   } else if (kind === 't') {
-    const b = BUCKETS.find((x) => x.id === key)!;
+    const b = PARTS.find((x) => x.id === key)!;
     title = b.label;
-    const bars = Array.from({ length: b.to - b.from }, (_, i) => Object.entries(hours).map(([dev, hrs]) => [dev, hrs[b.from + i] || 0, deviceFill(dev)] as [string, number, string]));
-    const sum = bars.flat().reduce((s, x) => s + x[1], 0);
-    body = <><div class="drill-hero" style={{ '--c': b.color } as any}><span class="big-figure">{dur(sum)}</span><span class="muted">between {b.from}:00 and {b.to}:00</span></div>
-      <Bars bars={bars} labels={bars.map((_, i) => `${(b.from + i) % 12 || 12}${b.from + i < 12 ? 'a' : 'p'}`)} height={120} format={(v) => dur(v)} />
+    const cols: Col[] = Array.from({ length: b.to - b.from }, (_, i) => ({ label: hourShort(b.from + i), segs: Object.entries(hours).map(([dev, hrs]) => ({ key: dev, value: hrs[b.from + i] || 0, color: deviceFill(dev), name: deviceNames.value[dev] ?? 'Device' })) }));
+    const sum = cols.reduce((s, c) => s + c.segs.reduce((t, x) => t + x.value, 0), 0);
+    body = <><div class="drill-hero" style={{ '--c': b.color } as any}><span class="big-figure">{dur(sum)}</span><span class="muted">between {hourName(b.from)} and {hourName(b.to % 24)}</span></div>
+      <Columns cols={cols} height={140} format={(v) => dur(v, true)} />
       <Legend items={Object.keys(hours).map((d) => ({ color: deviceFill(d), label: deviceNames.value[d] ?? 'Device' }))} /></>;
-  } else if (cur === 'a:rest') {
-    title = 'Everything else';
-    const shown = new Set([...apps].sort((a, b) => b.seconds - a.seconds).slice(0, 9).map((a) => a.target));
-    body = list(apps.filter((a) => !shown.has(a.target)).sort((a, b) => b.seconds - a.seconds).map((a) => appRow(a)));
+  } else if (kind === 'r') {
+    title = `Smaller ${categoryName(key).toLowerCase()}`;
+    const shown = new Set([...apps].sort((a, b) => b.seconds - a.seconds).slice(0, innerWidth >= 640 ? 12 : 9).map((a) => a.target));
+    body = list(apps.filter((a) => !shown.has(a.target) && targetInfo(a.target, a.name).category === key).sort((a, b) => b.seconds - a.seconds).map((a) => appRow(a)));
   } else {
     const row = apps.find((a) => a.target === key);
     title = targetInfo(key, row?.name).name;
@@ -300,7 +423,8 @@ function AppDetail({ target, name, days, apps, onOpen }: { target: string; name:
   const best = [...d.days].sort((a, b) => b.seconds - a.seconds)[0];
   const devs = Object.entries(d.byDevice).sort((a, b) => b[1] - a[1]);
   const computers = new Set((state.value?.devices ?? []).filter((x) => x.platform !== 'android').map((x) => String(x.id)));
-  const sites = isBrowser(target, t.name)
+  const browser = t.category === 'browsing' || catalog.value.browsers.some((b) => target.toLowerCase().includes(b));
+  const sites = browser
     ? apps.filter((a) => a.target !== target && isSite(a.target)).map((a) => ({ a, v: Object.entries(a.byDevice).reduce((s, [dev, v]) => s + (computers.has(dev) ? v : 0), 0) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v).slice(0, 12)
     : [];
   return (
@@ -318,19 +442,17 @@ function AppDetail({ target, name, days, apps, onOpen }: { target: string; name:
         {d.reels > 0 && <div><b>{d.reels}</b><span>reels</span></div>}
         {best?.seconds > 0 && <div><b>{dateLabel(best.date)}</b><span>heaviest day, {dur(best.seconds)}</span></div>}
       </div>
-      <Bars bars={d.days.map((x) => [['s', x.seconds, color]] as [string, number, string][])} labels={d.days.map((x, i) => (span <= 7 ? dateLabel(x.date).split(' ')[0] : i % 5 === 0 ? String(Number(x.date.slice(8))) : ''))} height={110} format={(v) => dur(v)} goal={d.limit ? d.limit * 60 : undefined} />
-      {devs.length > 0 && (
-        <>
-          <Split parts={devs.map(([id, v]) => ({ key: id, value: v, color: deviceFill(id), label: deviceNames.value[id] ?? '' }))} />
-          <Legend items={devs.map(([id, v]) => ({ color: deviceFill(id), label: <>{deviceNames.value[id] ?? 'Removed device'} <b>{dur(v)}</b></> }))} />
-        </>
+      <Columns cols={d.days.map((x, i) => ({ label: span <= 7 ? dateLabel(x.date).split(' ')[0] : i % 5 === 0 ? String(Number(x.date.slice(8))) : '', title: dateLabel(x.date, 'long'), segs: Object.entries(x.byDevice).map(([dev, v]) => ({ key: dev, value: v, color: deviceFill(dev), name: deviceNames.value[dev] ?? 'Device' })) }))} height={130} format={(v) => dur(v, true)} goal={d.limit ? d.limit * 60 : undefined} goalLabel="Limit" />
+      {devs.length > 0 && <Legend items={devs.map(([id, v]) => ({ color: deviceFill(id), label: <>{deviceNames.value[id] ?? 'Removed device'} <b>{dur(v)}</b></> }))} />}
+      {browser && (
+        <p class="muted small">This is browser time Keel couldn't put a name on: new tabs, settings, a browser without the extension, or the extension switched off. Named sites are listed on their own.</p>
       )}
       {sites.length > 0 && (
         <>
           <div class="sub-head">Sites in your browsers</div>
           <div class="drill-list">
             {sites.map(({ a, v }, i) => (
-              <button key={a.target} class="drill-row" style={{ animationDelay: `${i * 0.03}s` }} onClick={() => onOpen('a:' + a.target)}>
+              <button key={a.target} class="drill-row" style={{ animationDelay: `${i * 0.02}s` }} onClick={() => onOpen('a:' + a.target)}>
                 <i style={{ background: swatch(a.target) }} />
                 <span class="grow"><b>{targetInfo(a.target, a.name).name}</b><span class="muted small block">{categoryName(targetInfo(a.target, a.name).category)}</span></span>
                 <span class="num">{dur(v)}</span>
@@ -338,12 +460,11 @@ function AppDetail({ target, name, days, apps, onOpen }: { target: string; name:
               </button>
             ))}
           </div>
-          <p class="muted small mt-s">Time on this browser itself is the tabs Keel couldn't name (new tab, settings) or time with the extension off.</p>
         </>
       )}
-      <p class="muted small mt">Keel records time, opens and reels per app and site. It never records which videos, posts or pages you looked at.</p>
+      <p class="muted small">Keel records time, opens and reels per app and site. It never records which videos, posts or pages you looked at.</p>
       {d.limit === null && (
-        <Button small kind="ghost" icon="limits" class="mt-s" onClick={() => { location.hash = 'limits'; }}>Set a limit</Button>
+        <Button small kind="ghost" icon="limits" onClick={() => { location.hash = 'limits'; }}>Set a limit</Button>
       )}
     </>
   );
@@ -362,47 +483,70 @@ function DayView({ date, setDate }: { date: string; setDate: (d: string) => void
   }, [date, date === today ? state.value : null]);
 
   const d = data?.day;
-  const hourBars = d ? Array.from({ length: 24 }, (_, h) => Object.entries(d.hours).map(([dev, hrs]) => [dev, hrs[h] || 0, deviceFill(dev)] as [string, number, string])) : [];
-  const devices = d ? Object.entries(d.byDevice).sort((a, b) => b[1] - a[1]) : [];
   const [pick, setPick] = useState<string | null>(null);
+  const devices = d ? Object.entries(d.byDevice).sort((a, b) => b[1] - a[1]) : [];
+  const hourCols: Col[] = d ? Array.from({ length: 24 }, (_, h) => ({
+    label: h % 3 === 0 ? hourShort(h) : '',
+    title: `${hourName(h)} – ${hourName((h + 1) % 24)}`,
+    segs: Object.entries(d.hours).map(([dev, hrs]) => ({ key: dev, value: hrs[h] || 0, color: deviceFill(dev), name: deviceNames.value[dev] ?? 'Device' })),
+  })) : [];
+  const cats = d ? appCats(d.apps) : {};
+  const buckets = byBucket(cats);
+  const nowH = date === today ? new Date().getHours() : undefined;
+  const sessions = data?.sessions ?? [];
+  const hours = d ? sumHours(d.hours) : [];
+  const first = hours.findIndex((v) => v > 0), last = 23 - [...hours].reverse().findIndex((v) => v > 0);
 
   return (
-    <>
+    <PickCtx.Provider value={setPick}>
       {pick && d && <Drill id={pick} apps={d.apps} hours={d.hours} days={7} onClose={() => setPick(null)} />}
-      <div class="date-nav">
-        <button class="icon-btn" onClick={() => setDate(addDays(date, -1))} aria-label="Previous day"><Icon name="chevL" /></button>
-        <strong>{date === today ? 'Today' : dateLabel(date, 'long')}</strong>
-        <button class="icon-btn" disabled={date >= today} onClick={() => setDate(addDays(date, 1))} aria-label="Next day"><Icon name="chevR" /></button>
+      <div class="ins-toolbar">
+        <div class="date-nav">
+          <button class="icon-btn subtle" onClick={() => setDate(addDays(date, -1))} aria-label="Previous day"><Icon name="chevL" size={18} /></button>
+          <strong>{date === today ? 'Today' : dateLabel(date, 'long')}</strong>
+          <button class="icon-btn subtle" disabled={date >= today} onClick={() => setDate(addDays(date, 1))} aria-label="Next day"><Icon name="chevR" size={18} /></button>
+        </div>
+        {date !== today && <button class="link small" onClick={() => setDate(today)}>Back to today</button>}
       </div>
       {!d ? <div class="loading" /> : (
         <>
-          <div class="kpis">
-            <Stat label="Screen time" invert><Count value={d.seconds} format={(v) => dur(v)} /></Stat>
+          <div class="kpis" style={{ '--n': 5 } as any}>
+            <Stat label="Screen time"><Count value={d.seconds} format={(v) => dur(v)} /></Stat>
+            <Stat label="Distracting" sub={`${pct(buckets.distracting, d.seconds)}% of it`}><Count value={buckets.distracting} format={(v) => dur(v)} /></Stat>
+            <Stat label="Focus" sub={state.value!.rules.dailyFocusGoal ? `goal ${state.value!.rules.dailyFocusGoal} min` : undefined}><Count value={d.focusMin * 60} format={(v) => dur(v)} /></Stat>
             <Stat label="Reels" sub={d.reelLimit !== null ? `limit ${d.reelLimit}` : undefined}><Count value={d.reels} /></Stat>
-            <Stat label="Focus"><Count value={d.focusMin * 60} format={(v) => dur(v)} /></Stat>
             <Stat label="Pickups"><Count value={d.pickups} /></Stat>
           </div>
-          {devices.length > 0 && (
-            <Panel title="By device">
-              <Split parts={devices.map(([id, v]) => ({ key: id, value: v, color: deviceFill(id), label: deviceNames.value[id] ?? 'Device' }))} />
+          <Panel title="Hour by hour" action={<span class="muted small">{first >= 0 ? `First use ${hourName(first)} · last ${hourName(last)}` : 'No hourly data'}</span>}>
+            <Columns cols={hourCols} height={180} format={(v) => dur(v, true)} highlight={nowH} bands={PARTS.map((p) => ({ from: p.from, to: p.to, label: p.label }))} />
+            {sessions.length > 0 && (
+              <div class="chart" style={{ height: 16, marginTop: 6, position: 'relative', marginLeft: 34 }} aria-label="Focus sessions">
+                {sessions.map((x) => {
+                  const st = new Date(x.started);
+                  const from = (st.getHours() + st.getMinutes() / 60) / 24;
+                  const len = (x.minutes / 60) / 24;
+                  return <span key={x.id} title={`${x.label || 'Focus'} · ${x.minutes} min`} style={{ position: 'absolute', left: `${from * 100}%`, width: `${Math.max(0.6, len * 100)}%`, top: 4, height: 8, borderRadius: 2, background: x.status === 'completed' ? 'var(--good)' : 'var(--text-3)' }} />;
+                })}
+              </div>
+            )}
+            <div class="row between mt-s wrap" style={{ gap: 8 }}>
               <Legend items={devices.map(([id, v]) => ({ color: deviceFill(id), label: <>{deviceNames.value[id] ?? 'Removed device'} <b>{dur(v)}</b></> }))} />
-            </Panel>
-          )}
-          <Panel title="Hour by hour">
-            <Bars bars={hourBars} labels={hourBars.map((_, h) => (h % 3 === 0 ? (h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`) : ''))} height={120} format={(v) => dur(v)} />
+              {sessions.length > 0 && <Legend items={[{ color: 'var(--good)', label: 'Focus sessions' }]} />}
+            </div>
           </Panel>
-          <Notes items={notes(d.apps, d.seconds, sumHours(d.hours), d.byDevice)} />
-          <PickCtx.Provider value={setPick}>
-            <Connections apps={d.apps} hours={d.hours} />
-          </PickCtx.Provider>
+          <Notes items={dayNotes(d.apps, d.seconds, hours, d.byDevice)} />
           <div class="grid-2">
-            <Panel title="Apps & sites"><PickCtx.Provider value={setPick}><AppTable apps={d.apps} total={d.seconds} /></PickCtx.Provider></Panel>
+            <WhereTimeGoes apps={d.apps} />
+          </div>
+          <Connections apps={d.apps} hours={d.hours} />
+          <div class="grid-2">
+            <Panel title="Apps & sites"><AppTable apps={d.apps} total={d.seconds} /></Panel>
             <Panel title="Trees planted">
-              {data!.sessions.length === 0 ? <p class="muted">None this day. <button class="link" onClick={() => go('focus')}>Plant one</button></p> : (
+              {sessions.length === 0 ? <p class="muted">None this day. <button class="link" onClick={() => go('focus')}>Plant one</button></p> : (
                 <div class="session-list">
-                  {data!.sessions.map((x) => (
+                  {sessions.map((x) => (
                     <div class="session" key={x.id}>
-                      <Tree seed={x.seed} species={x.species} minutes={x.minutes} withered={x.status === 'abandoned'} size={48} />
+                      <Tree seed={x.seed} species={x.species} minutes={x.minutes} withered={x.status === 'abandoned'} size={44} />
                       <div class="grow">
                         <div>{x.label || (x.mode === 'pomodoro' ? 'Pomodoro' : 'Deep focus')}</div>
                         <div class="muted small">{new Date(x.started).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · {x.status === 'abandoned' ? `withered (${x.reason})` : `${x.minutes} min`}</div>
@@ -415,89 +559,188 @@ function DayView({ date, setDate }: { date: string; setDate: (d: string) => void
           </div>
         </>
       )}
-    </>
+    </PickCtx.Provider>
   );
 }
 
 // ---- Week / month ------------------------------------------------------------------------------
 
+const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const weekday = (date: string) => {
+  const [y, m, d] = date.split('-').map(Number);
+  return (new Date(y, m - 1, d).getDay() + 6) % 7;
+};
+
 function PeriodView({ days, onPickDay }: { days: number; onPickDay: (d: string) => void }) {
   const [data, setData] = useState<{ days: DaySummary[]; apps: UsageRow[] } | null>(null);
-  const [prev, setPrev] = useState<DaySummary[] | null>(null);
+  const [long, setLong] = useState<DaySummary[] | null>(null);
   const [trees, setTrees] = useState<SessionRow[]>([]);
   const [pick, setPick] = useState<string | null>(null);
+  const [stackBy, setStackBy] = useState<'category' | 'device'>('category');
+  const span = days === 7 ? 35 : 90;
   useEffect(() => {
     let live = true;
     setData(null);
     api('GET', `/history?days=${days}`).then((d) => live && setData(d)).catch(() => {});
-    api('GET', `/history?days=${days * 2}`).then((d) => live && setPrev((d.days as DaySummary[]).slice(0, days))).catch(() => {});
+    api('GET', `/history?days=${span}`).then((d) => live && setLong(d.days)).catch(() => {});
     api('GET', `/grove?days=${days}`).then((d) => live && setTrees(d.sessions)).catch(() => {});
     return () => { live = false; };
   }, [days]);
+  const devHours = useMemo(() => (data ? sumDeviceHours(data.days) : {}), [data]);
   if (!data) return <div class="loading" />;
   const list = data.days;
   const total = list.reduce((s, d) => s + d.seconds, 0);
   const tracked = list.filter((d) => d.seconds > 0).length || 1;
   const reels = list.reduce((s, d) => s + d.reels, 0);
   const focus = list.reduce((s, d) => s + d.focusMin, 0);
+  // Earlier periods, newest first: the same number of days, back to back.
+  const periods: DaySummary[][] = [];
+  if (long) for (let k = 0; (k + 1) * days <= long.length; k++) periods.push(long.slice(long.length - (k + 1) * days, long.length - k * days));
+  const prev = periods[1];
   const prevTotal = prev?.reduce((s, x) => s + x.seconds, 0) ?? 0;
-  const change = prevTotal ? Math.round(((total - prevTotal) / prevTotal) * 100) : null;
-  const label = (d: DaySummary, i: number) => (days === 7 ? dateLabel(d.date).split(' ')[0] : i % 5 === 0 || i === list.length - 1 ? String(Number(d.date.slice(8))) : '');
-  const reelBars = list.map((d) => [['r', d.reels, d.reelLimit !== null && d.reels > d.reelLimit ? 'var(--bad)' : 'var(--ember)']] as [string, number, string][]);
-  const focusBars = list.map((d) => [['f', d.focusMin, 'var(--good)']] as [string, number, string][]);
-  const resultClass: Record<string, string> = { clean: 'clean', frozen: 'frozen', broken: 'broken', free: 'free', nodata: '' };
-  const grid = Array.from({ length: 7 }, () => Array(24).fill(0));
-  const seen = Array(7).fill(0);
-  const hourTotals = Array(24).fill(0);
-  const byDevice: Record<string, number> = {};
-  for (const d of list) {
-    const [y, m, dd] = d.date.split('-').map(Number);
-    const wd = (new Date(y, m - 1, dd).getDay() + 6) % 7;
-    const hrs = sumHours(d.hours);
-    if (hrs.some((v) => v > 0)) seen[wd]++;
-    hrs.forEach((v, h) => { grid[wd][h] += v; hourTotals[h] += v; });
-    for (const [k, v] of Object.entries(d.byDevice)) byDevice[k] = (byDevice[k] ?? 0) + v;
+  const prevFull = !!prev && prev.filter((d) => d.seconds > 0).length >= days / 2;
+  const change = prevFull && prevTotal ? Math.round(((total - prevTotal) / prevTotal) * 100) : null;
+  const label = (d: DaySummary, i: number) => (days === 7 ? WD[weekday(d.date)] : i % 5 === 0 || i === list.length - 1 ? String(Number(d.date.slice(8))) : '');
+  const cats: Record<string, number> = {};
+  for (const d of list) for (const [c, v] of Object.entries(byCategory(d.targets))) cats[c] = (cats[c] ?? 0) + v;
+  const catsShown = Object.entries(cats).sort((a, b) => b[1] - a[1]).map((x) => x[0]);
+  const buckets = byBucket(cats);
+  const prevCats: Record<string, number> = {};
+  for (const d of prev ?? []) for (const [c, v] of Object.entries(byCategory(d.targets))) prevCats[c] = (prevCats[c] ?? 0) + v;
+  const prevBuckets = byBucket(prevCats);
+  const prevApps: Record<string, number> = {};
+  for (const d of prev ?? []) for (const [t, v] of Object.entries(d.targets ?? {})) prevApps[t] = (prevApps[t] ?? 0) + v;
+
+  const devIds = Object.keys(devHours);
+  const timeCols: Col[] = list.map((d, i) => ({
+    label: label(d, i),
+    title: dateLabel(d.date, 'long'),
+    marker: prevFull ? prev?.[i]?.seconds : undefined,
+    segs: stackBy === 'category'
+      ? catsShown.map((c) => ({ key: c, value: byCategory(d.targets)[c] ?? 0, color: catInk(c).color, name: categoryName(c) }))
+      : devIds.map((dev) => ({ key: dev, value: d.byDevice[dev] ?? 0, color: deviceFill(dev), name: deviceNames.value[dev] ?? 'Device' })),
+  }));
+
+  // Rhythm: an average day by hour, and an average by weekday.
+  const hourAvg: Record<string, number[]> = {};
+  for (const [dev, hrs] of Object.entries(devHours)) hourAvg[dev] = hrs.map((v) => v / tracked);
+  const hourTot = sumHours(hourAvg);
+  const typical: Col[] = Array.from({ length: 24 }, (_, h) => ({
+    label: h % 3 === 0 ? hourShort(h) : '',
+    title: `${hourName(h)} – ${hourName((h + 1) % 24)}, on average`,
+    segs: Object.entries(hourAvg).map(([dev, hrs]) => ({ key: dev, value: hrs[h], color: deviceFill(dev), name: deviceNames.value[dev] ?? 'Device' })),
+  }));
+  const wdSum = Array(7).fill(0), wdN = Array(7).fill(0);
+  for (const d of list) if (d.seconds > 0) { wdSum[weekday(d.date)] += d.seconds; wdN[weekday(d.date)]++; }
+  const wdAvg = wdSum.map((v, i) => (wdN[i] ? v / wdN[i] : 0));
+  const wdCols: Col[] = WD.map((w, i) => ({ label: w, title: `${w}, on average`, segs: [{ key: 'v', value: wdAvg[i], color: i >= 5 ? '#C9B486' : '#8DA9BD', name: w }] }));
+  const peak = hourTot.indexOf(Math.max(...hourTot));
+  const active = hourTot.map((v, h) => [v, h]).filter(([v]) => v > Math.max(120, hourTot[peak] * 0.2));
+  const weekend = (wdAvg[5] + wdAvg[6]) / 2, weekdays = wdAvg.slice(0, 5).reduce((s, v) => s + v, 0) / 5;
+  const night = hourTot.slice(23).concat(hourTot.slice(0, 5)).reduce((s, v) => s + v, 0);
+
+  const notes: Note[] = [];
+  if (change !== null) notes.push({ big: `${change > 0 ? '+' : ''}${change}%`, text: `screen time compared with the ${days === 7 ? 'week' : 'month'} before (${dur(prevTotal / days)} a day then, ${dur(total / days)} now).`, tone: change > 0 ? 'bad' : 'good' });
+  if (prevFull && total) {
+    const nowD = pct(buckets.distracting, total), thenD = pct(prevBuckets.distracting, prevTotal);
+    notes.push({ big: `${nowD}%`, text: `of it was distracting, ${nowD > thenD ? 'up' : nowD < thenD ? 'down' : 'flat'} from ${thenD}% before.`, tone: nowD > thenD ? 'bad' : 'good' });
   }
-  grid.forEach((row, wd) => row.forEach((_, h) => (row[h] = seen[wd] ? row[h] / seen[wd] : 0)));
+  const curApps: Record<string, number> = {};
+  for (const d of list) for (const [t, v] of Object.entries(d.targets ?? {})) curApps[t] = (curApps[t] ?? 0) + v;
+  const deltas = Object.keys({ ...curApps, ...prevApps }).map((t) => ({ t, d: (curApps[t] ?? 0) - (prevApps[t] ?? 0) })).sort((a, b) => b.d - a.d);
+  if (prevFull && deltas[0]?.d > 600) notes.push({ big: `+${dur(deltas[0].d)}`, text: `more on ${targetInfo(deltas[0].t).name} than the ${days === 7 ? 'week' : 'month'} before: the biggest rise.`, tone: trendTone(targetInfo(deltas[0].t).category, 1) as Note['tone'] });
+  const drop = deltas[deltas.length - 1];
+  if (prevFull && drop && drop.d < -600) notes.push({ big: `−${dur(-drop.d)}`, text: `less on ${targetInfo(drop.t).name}: the biggest drop.`, tone: trendTone(targetInfo(drop.t).category, -1) as Note['tone'] });
   const bestFocus = [...list].sort((a, b) => b.focusMin - a.focusMin)[0];
-  const extra = notes(data.apps, total, hourTotals, byDevice);
-  if (change !== null) extra.unshift({ big: `${change > 0 ? '+' : ''}${change}%`, text: `screen time compared with the ${days === 7 ? 'week' : 'month'} before.` });
-  if (bestFocus?.focusMin) extra.push({ big: dur(bestFocus.focusMin * 60), text: `of focus on ${dateLabel(bestFocus.date, 'long')}, your best day.` });
+  if (bestFocus?.focusMin) notes.push({ big: dur(bestFocus.focusMin * 60), text: `of focus on ${dateLabel(bestFocus.date, 'long')}, the best day.` });
+  if (hourTot[peak] > 0) notes.push({ big: hourName(peak), text: `is the heaviest hour on an average day.` });
   const grown = trees.filter((t) => t.status === 'completed');
-  const devHours = sumDeviceHours(list);
+  const resultClass: Record<string, string> = { clean: 'clean', frozen: 'frozen', broken: 'broken', free: 'free', nodata: '' };
+  // A period with under half its days recorded (before Keel was installed) isn't a fair
+  // comparison: it read as +213% against a week that was mostly missing.
+  const weekRows = periods.slice(0, days === 7 ? 5 : 3)
+    .map((p, k) => ({ k, total: p.reduce((s, d) => s + d.seconds, 0), from: p[0]?.date, to: p[p.length - 1]?.date, full: p.filter((d) => d.seconds > 0).length >= days / 2 }))
+    .filter((r, i) => i === 0 || r.full);
+  const weekMax = Math.max(1, ...weekRows.map((r) => r.total));
 
   return (
     <PickCtx.Provider value={setPick}>
       {pick && <Drill id={pick} apps={data.apps} hours={devHours} days={days} onClose={() => setPick(null)} />}
-      <div class="kpis">
-        <Stat label="Daily average" invert sub={change !== null ? <span class={cls(change > 0 && 'bad')}>{change > 0 ? '▲' : '▼'} {Math.abs(change)}% vs before</span> : undefined}><Count value={total / tracked} format={(v) => dur(v)} /></Stat>
+      <div class="kpis" style={{ '--n': 5 } as any}>
+        <Stat label="Daily average" sub={change !== null ? <span class={cls(change > 0 ? 'bad' : 'good')}>{change > 0 ? '▲' : '▼'} {Math.abs(change)}% vs before</span> : undefined}><Count value={total / tracked} format={(v) => dur(v)} /></Stat>
         <Stat label="Total"><Count value={total} format={(v) => dur(v)} /></Stat>
-        <Stat label="Reels" sub={`${Math.round(reels / tracked)} a day`}><Count value={reels} /></Stat>
+        <Stat label="Distracting" sub={`${pct(buckets.distracting, total)}% of the time`}><Count value={buckets.distracting} format={(v) => dur(v)} /></Stat>
         <Stat label="Focused" sub={plural(grown.length, 'tree')}><Count value={focus * 60} format={(v) => dur(v)} /></Stat>
+        <Stat label="Reels" sub={`${Math.round(reels / tracked)} a day`}><Count value={reels} /></Stat>
       </div>
-      <Panel title="Screen time" action={<span class="muted small">Dashed: the {days === 7 ? 'week' : 'month'} before</span>}>
-        <Trend points={list.map((d) => d.seconds)} prev={prev?.map((d) => d.seconds)} labels={list.map(label)} format={(v) => dur(v, true)} onPick={(i) => onPickDay(list[i].date)} />
+      <Panel title="Screen time" action={<Seg options={[{ value: 'category', label: 'Category' }, { value: 'device', label: 'Device' }]} value={stackBy} onChange={setStackBy} />}>
+        <Columns cols={timeCols} height={200} format={(v) => dur(v, true)} onPick={(i) => onPickDay(list[i].date)} avg={total / tracked} highlight={list.length - 1} markerLabel={days === 7 ? 'Same day last week' : 'Same day before'} />
+        <div class="row between mt-s wrap" style={{ gap: 8 }}>
+          <Legend items={stackBy === 'category' ? catsShown.slice(0, 8).map((c) => ({ color: catInk(c).color, label: <>{categoryName(c)} <b>{dur(cats[c])}</b></> })) : devIds.map((dev) => ({ color: deviceFill(dev), label: deviceNames.value[dev] ?? 'Device' }))} />
+          {prevFull && <span class="muted small">Grey ticks: {days === 7 ? 'the same day last week' : 'the same day of the period before'}</span>}
+        </div>
+        {weekRows.length > 1 && (
+          <>
+            <div class="sub-head">{days === 7 ? 'This week against the four before' : 'These 30 days against the 60 before'}</div>
+            <div class="week-compare">
+              {weekRows.map((r) => {
+                const next = weekRows[weekRows.indexOf(r) + 1];
+                const d = next && next.total ? Math.round(((r.total - next.total) / next.total) * 100) : null;
+                return (
+                  <div class={cls('wc-row', r.k === 0 && 'now')} key={r.k}>
+                    <span>{r.k === 0 ? (days === 7 ? 'This week' : 'Last 30 days') : r.from ? `${dateLabel(r.from).split(' ')[1]} ${new Date(r.from + 'T12:00').toLocaleDateString([], { month: 'short' })}` : ''}</span>
+                    <div class="wc-bar"><div style={{ width: `${(r.total / weekMax) * 100}%`, animationDelay: `${r.k * 0.06}s` }} /></div>
+                    <span>{dur(r.total / days)}<span class="muted">/d</span></span>
+                    <span class={cls(d !== null && (d > 0 ? 'bad' : 'good'))}>{d === null ? '' : `${d > 0 ? '+' : ''}${d}%`}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
       </Panel>
-      <Notes items={extra} />
+      <Notes items={notes} />
+      <div class="grid-2">
+        <WhereTimeGoes apps={data.apps} />
+      </div>
       <Connections apps={data.apps} hours={devHours} />
-      <Panel title="Your rhythm" action={<span class="muted small">Average screen time by weekday and hour</span>}>
-        <Heatmap grid={grid} format={(v) => dur(v)} />
+      <Panel title="Your rhythm" action={<span class="muted small">An average day over these {days} days</span>}>
+        <div class="rhythm">
+          <div>
+            <div class="sub-head" style={{ marginTop: 0 }}>Hour by hour</div>
+            <Columns cols={typical} height={170} format={(v) => dur(v, true)} highlight={peak} bands={PARTS.map((p) => ({ from: p.from, to: p.to, label: p.label }))} />
+          </div>
+          <div>
+            <div class="sub-head" style={{ marginTop: 0 }}>Day of the week</div>
+            <Columns cols={wdCols} height={170} format={(v) => dur(v, true)} compactTip minW={200} />
+          </div>
+        </div>
+        <div class="rhythm-facts">
+          {hourTot[peak] > 0 && <span>Busiest hour <b>{hourName(peak)}</b> ({dur(hourTot[peak])})</span>}
+          {active.length > 0 && <span>Usually on from <b>{hourName(active[0][1])}</b> to <b>{hourName((active[active.length - 1][1] + 1) % 24)}</b></span>}
+          <span>Weekends <b>{dur(weekend)}</b> a day, weekdays <b>{dur(weekdays)}</b></span>
+          {night > 600 && <span class="bad">After 11 PM: <b>{dur(night)}</b> a night</span>}
+        </div>
       </Panel>
       <div class="grid-2">
-        <Panel title="Focus growth" action={<button class="link small" onClick={() => go('grove')}>Grove</button>}>
+        <Panel title="Focus grove" action={<button class="link small" onClick={() => go('grove')}>Grove</button>}>
           <div class="forest" style={{ border: 0 }}>
-            <Forest compact sessions={trees} seed={days * 7919} />
+            <Forest compact animate sessions={trees} seed={days * 7919} />
           </div>
-          <div class="mt-s"><Bars bars={focusBars} labels={list.map(label)} height={80} onPick={(i) => onPickDay(list[i].date)} format={(v) => `${v} min`} goal={state.value!.rules.dailyFocusGoal || undefined} /></div>
+          <div class="mt-s">
+            <Columns cols={list.map((d, i) => ({ label: label(d, i), title: dateLabel(d.date, 'long'), segs: [{ key: 'f', value: d.focusMin, color: 'var(--good)', name: 'Focus' }] }))} height={110} format={(v) => `${Math.round(v)}m`} onPick={(i) => onPickDay(list[i].date)} goal={state.value!.rules.dailyFocusGoal || undefined} />
+          </div>
         </Panel>
-        <Panel title="Reels per day"><Bars bars={reelBars} labels={list.map(label)} height={150} onPick={(i) => onPickDay(list[i].date)} format={(v) => `${v} reels`} goal={state.value!.enforce.reels.base ?? undefined} /></Panel>
+        <Panel title="Reels per day">
+          <Columns cols={list.map((d, i) => ({ label: label(d, i), title: dateLabel(d.date, 'long'), segs: [{ key: 'r', value: d.reels, color: d.reelLimit !== null && d.reels > d.reelLimit ? 'var(--bad)' : 'var(--ember)', name: 'Reels' }] }))} height={170} format={(v) => String(Math.round(v))} onPick={(i) => onPickDay(list[i].date)} goal={state.value!.enforce.reels.base ?? undefined} goalLabel="Limit" />
+        </Panel>
       </div>
       <div class="grid-2">
-        <Panel title="Top apps & sites"><AppTable apps={data.apps.slice(0, 12)} total={total} /></Panel>
+        <Panel title="Top apps & sites" action={prevFull ? <span class="muted small">▲▼ vs the {days === 7 ? 'week' : 'month'} before</span> : undefined}><AppTable apps={data.apps.slice(0, 14)} total={total} before={prevFull ? prevApps : undefined} /></Panel>
         <Panel title="Streak days">
           <div class="cal">
             {list.map((d, i) => (
-              <button key={d.date} class={cls('cal-day', resultClass[d.result])} style={{ animationDelay: `${i * 0.015}s` }} onClick={() => onPickDay(d.date)} title={`${d.date}: ${d.result || 'today'}`}>
+              <button key={d.date} class={cls('cal-day', resultClass[d.result])} style={{ animationDelay: `${i * 0.01}s` }} onClick={() => onPickDay(d.date)} title={`${d.date}: ${d.result || 'today'}`}>
                 {Number(d.date.slice(8))}
               </button>
             ))}

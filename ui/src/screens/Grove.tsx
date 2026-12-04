@@ -106,7 +106,7 @@ export function Grove() {
           <div>
             <span class="eyebrow">{week === thisWeek ? 'This week' : weekLabel(week)}</span>
             <div class="forest-tier">{tier.name}</div>
-            <span class="forest-sub">{grown.length} {grown.length === 1 ? 'tree' : 'trees'}{nextTier ? ` · ${nextTier.min - grown.length} more to ${nextTier.name.toLowerCase()}` : ''}</span>
+            <span class="forest-sub">{grown.length} {grown.length === 1 ? 'tree' : 'trees'}{cur.length > grown.length ? `, ${cur.length - grown.length} withered` : ''}{nextTier ? ` · ${nextTier.min - grown.length} more to ${nextTier.name.toLowerCase()}` : ''}</span>
             <span class="forest-sub">{WEATHER_WORDS[forestWeather(grown.length, cur.length - grown.length)]}</span>
           </div>
           <div class="week-nav">
@@ -115,6 +115,15 @@ export function Grove() {
           </div>
         </div>
       </div>
+
+      {cur.length > grown.length && (
+        <div class="withered-strip">
+          <span><b>{cur.length - grown.length} withered</b> this week, shown as stumps: they don't count toward the forest.</span>
+          {Object.entries(cur.filter((x) => x.status !== 'completed').reduce((m, x) => ({ ...m, [x.reason || 'gave up']: (m[x.reason || 'gave up'] ?? 0) + 1 }), {} as Record<string, number>)).map(([r, n]) => (
+            <span key={r}>{n} × {r}</span>
+          ))}
+        </div>
+      )}
 
       <div class="grid-2">
         <Panel title="This week's forest rewards" action={<button class="link small" onClick={() => go('rewards')}>All rewards</button>}>
@@ -126,7 +135,7 @@ export function Grove() {
             <li><b>Longer sessions grow bigger trees.</b> Some species only grow from long ones: Italian cypress and Japanese cherry at 45 minutes, Baobab at an hour, Coast redwood at 90, the Banyan at two hours.</li>
             <li><b>Levelling up unlocks species.</b> Others are seeds you buy with coins.</li>
             <li><b>Pick a species</b> when you start a session, or let the grove choose.</li>
-            <li><b>Give up and it withers.</b> The grey stick stays in that week's forest.</li>
+            <li><b>Give up and it withers.</b> A stump stays in that week's forest, and it brings the weather in.</li>
           </ul>
         </Panel>
       </div>

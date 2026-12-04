@@ -1,10 +1,11 @@
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { boot, booted, connect, link, refresh, session, signOut, state, toast } from './api';
-import { bridge } from './bridge';
-import { HatchDefs, Icon } from './components/ui';
+import { boot, booted, connect, link, refresh, say, session, signOut, state, toast } from './api';
+import { bridge, haptic } from './bridge';
+import { HatchDefs, Icon, Medal, TIERS } from './components/ui';
 import { UpdateBanner } from './components/UpdateBanner';
-import { cls, dur, reelTotal } from './lib';
+import { cls, dur, plural, reelTotal } from './lib';
+import type { Achievement } from './types';
 import { Login } from './screens/Login';
 import { Today } from './screens/Today';
 import { FocusScreen } from './screens/Focus';
@@ -18,18 +19,16 @@ import { applyAccent } from './screens/accent';
 import { go, route, type Route } from './nav';
 import './styles.css';
 
-// Each page's hue, matching main[data-route] in styles.css: the nav icon wears it when active.
-const routes: { id: Route; label: string; icon: string; hue: string; primary?: boolean }[] = [
-  { id: 'today', label: 'Today', icon: 'today', hue: '#FFB547', primary: true },
-  { id: 'focus', label: 'Focus', icon: 'focus', hue: '#5BE3A6', primary: true },
-  { id: 'tasks', label: 'Tasks', icon: 'tasks', hue: '#A78BFA', primary: true },
-  { id: 'insights', label: 'Insights', icon: 'insights', hue: '#60A5FA', primary: true },
-  { id: 'grove', label: 'Grove', icon: 'grove', hue: '#34D399' },
-  { id: 'rewards', label: 'Rewards', icon: 'rewards', hue: '#FCC94D' },
-  { id: 'limits', label: 'Limits', icon: 'limits', hue: '#FB7185' },
-  { id: 'devices', label: 'Devices', icon: 'devices', hue: '#7DD3FC' },
+const routes: { id: Route; label: string; icon: string; desc: string; primary?: boolean }[] = [
+  { id: 'today', label: 'Today', icon: 'today', desc: '', primary: true },
+  { id: 'focus', label: 'Focus', icon: 'focus', desc: '', primary: true },
+  { id: 'tasks', label: 'Tasks', icon: 'tasks', desc: '', primary: true },
+  { id: 'insights', label: 'Insights', icon: 'insights', desc: '', primary: true },
+  { id: 'grove', label: 'Grove', icon: 'grove', desc: 'Your forest, week by week' },
+  { id: 'rewards', label: 'Rewards', icon: 'rewards', desc: 'Achievements, quests, free time' },
+  { id: 'limits', label: 'Limits', icon: 'limits', desc: 'Reels, app limits, quiet hours' },
+  { id: 'devices', label: 'Devices', icon: 'devices', desc: 'This device, the rest, your account' },
 ];
-
 
 function Screen() {
   switch (route.value) {
@@ -44,6 +43,49 @@ function Screen() {
   }
 }
 
+/** Achievement pop-ups, one at a time, for unlocks this device hasn't shown yet. The first run
+ *  on a device (no pref yet) folds the backlog into one line instead of thirty pop-ups. */
+function AchievementPops() {
+  const list = state.value?.achievements ?? [];
+  const [queue, setQueue] = useState<Achievement[]>([]);
+  const [out, setOut] = useState(false);
+  useEffect(() => {
+    const got = list.filter((a) => a.unlocked > 0);
+    if (!got.length) return;
+    const newest = Math.max(...got.map((a) => a.unlocked));
+    const seen = Number(bridge.pref('achSeen') || 0);
+    if (!seen) {
+      bridge.pref('achSeen', String(newest));
+      say(`${plural(got.length, 'achievement')} unlocked from your history. See Rewards.`, 'good');
+      return;
+    }
+    const fresh = got.filter((a) => a.unlocked > seen).sort((a, b) => a.unlocked - b.unlocked || a.tier - b.tier);
+    if (!fresh.length) return;
+    bridge.pref('achSeen', String(newest));
+    haptic('success');
+    setQueue((q) => [...q, ...fresh.filter((f) => !q.some((x) => x.id === f.id))]);
+  }, [list.map((a) => a.unlocked).join()]);
+  const cur = queue[0];
+  useEffect(() => {
+    if (!cur) return;
+    setOut(false);
+    const a = setTimeout(() => setOut(true), 4600);
+    const b = setTimeout(() => setQueue((q) => q.slice(1)), 5000);
+    return () => { clearTimeout(a); clearTimeout(b); };
+  }, [cur?.id]);
+  if (!cur) return null;
+  return (
+    <button key={cur.id} class={cls('ach-pop', out && 'out')} style={{ '--tier': TIERS[cur.tier].color } as any} role="status" onClick={() => { setQueue((q) => q.slice(1)); go('rewards'); }}>
+      <Medal tier={cur.tier} group={cur.group} size={46} />
+      <span class="grow">
+        <span class="k">Achievement unlocked · {TIERS[cur.tier].name}</span>
+        <b>{cur.title}</b>
+        <span class="muted small">+{cur.coins} coins · +{cur.xp} XP{cur.breaks ? ` · +${cur.breaks} min free time` : ''}</span>
+      </span>
+    </button>
+  );
+}
+
 function Shell() {
   const [more, setMore] = useState(false);
   const s = state.value;
@@ -54,6 +96,13 @@ function Shell() {
   if (overdue) badge.tasks = '!';
   const claimable = s?.quests.filter((q) => q.progress >= q.goal && !q.claimed).length ?? 0;
   if (claimable) badge.rewards = String(claimable);
+  const moreBadge = routes.some((r) => !r.primary && badge[r.id]);
+  useEffect(() => {
+    if (!more) return;
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && setMore(false);
+    addEventListener('keydown', k);
+    return () => removeEventListener('keydown', k);
+  }, [more]);
   return (
     <div class={cls('shell', bridge.kind === 'android' && 'is-android')}>
       <aside class="side">
@@ -63,8 +112,8 @@ function Shell() {
         </div>
         <nav>
           {routes.map((r) => (
-            <button key={r.id} class={cls('side-link', route.value === r.id && 'on')} style={{ '--nav': r.hue } as any} onClick={() => go(r.id)}>
-              <Icon name={r.icon} />
+            <button key={r.id} class={cls('side-link', route.value === r.id && 'on')} onClick={() => go(r.id)}>
+              <Icon name={r.icon} size={18} />
               <span>{r.label}</span>
               {badge[r.id] && <em class="badge">{badge[r.id]}</em>}
             </button>
@@ -72,12 +121,12 @@ function Shell() {
         </nav>
         {s && (
           <div class="side-foot">
-            <div class="side-stat"><Icon name="coffee" size={16} /> <b>{s.wallet.breaks} min</b> free time</div>
-            <div class="side-stat"><Icon name="coin" size={16} /> <b>{s.wallet.coins}</b> coins</div>
-            <div class="side-stat"><Icon name="flame" size={16} /> <b>{s.wallet.streak} {s.wallet.streak === 1 ? 'day' : 'days'}</b> streak</div>
-            <div class="side-stat"><Icon name="reel" size={16} /> <b>{reelTotal(s.enforce)}{s.enforce.reels.limit !== null ? ` / ${s.enforce.reels.limit}` : ''}</b> reels</div>
-            <div class="side-stat"><Icon name="clock" size={16} /> <b>{dur(s.today.seconds)}</b> today</div>
-            <div class={cls('link-dot', link.value)}>{link.value === 'online' ? 'Synced' : link.value === 'offline' ? 'Offline: retrying' : 'Connecting'}</div>
+            <div class="side-stat"><Icon name="coffee" size={15} /> Free time <b>{s.wallet.breaks} min</b></div>
+            <div class="side-stat"><Icon name="coin" size={15} /> Coins <b>{s.wallet.coins}</b></div>
+            <div class="side-stat"><Icon name="flame" size={15} /> Streak <b>{plural(s.wallet.streak, 'day')}</b></div>
+            <div class="side-stat"><Icon name="reel" size={15} /> Reels <b>{reelTotal(s.enforce)}{s.enforce.reels.limit !== null ? ` / ${s.enforce.reels.limit}` : ''}</b></div>
+            <div class="side-stat"><Icon name="clock" size={15} /> Screen <b>{dur(s.today.seconds)}</b></div>
+            <div class={cls('link-dot', link.value)}>{link.value === 'online' ? 'Synced' : link.value === 'offline' ? 'Offline, retrying' : 'Connecting'}</div>
           </div>
         )}
       </aside>
@@ -89,31 +138,35 @@ function Shell() {
       </main>
       <nav class="tabbar">
         {routes.filter((r) => r.primary).map((r) => (
-          <button key={r.id} class={cls('tab', route.value === r.id && 'on')} style={{ '--nav': r.hue } as any} onClick={() => go(r.id)}>
-            <Icon name={r.icon} size={22} />
+          <button key={r.id} class={cls('tab', route.value === r.id && 'on')} onClick={() => go(r.id)}>
+            <Icon name={r.icon} size={21} />
             <span>{r.label}</span>
             {badge[r.id] && <em class="badge">{badge[r.id]}</em>}
           </button>
         ))}
-        <button class={cls('tab', !routes.find((r) => r.id === route.value)?.primary && 'on')} onClick={() => setMore(true)}>
-          <Icon name="more" size={22} />
+        <button class={cls('tab', !routes.find((r) => r.id === route.value)?.primary && 'on')} onClick={() => { haptic('tick'); setMore(true); }}>
+          <Icon name="more" size={21} />
           <span>More</span>
+          {moreBadge && <em class="badge">•</em>}
         </button>
       </nav>
       {more && (
         <div class="sheet-backdrop" onClick={() => setMore(false)}>
-          <div class="sheet more-sheet" onClick={(e) => e.stopPropagation()}>
-            <div class="more-grid">
+          <div class="sheet" role="dialog" aria-modal="true" aria-label="More" onClick={(e) => e.stopPropagation()}>
+            <div class="more-list">
               {routes.filter((r) => !r.primary).map((r) => (
-                <button key={r.id} class="more-item" onClick={() => { setMore(false); go(r.id); }}>
-                  <span style={{ color: r.hue }}><Icon name={r.icon} size={26} /></span>
-                  <span>{r.label}</span>
+                <button key={r.id} class={cls('more-item', route.value === r.id && 'on')} onClick={() => { setMore(false); go(r.id); }}>
+                  <span class="more-icon"><Icon name={r.icon} size={20} /></span>
+                  <span class="grow"><b>{r.label}</b><span class="muted small">{r.desc}</span></span>
+                  {badge[r.id] && <em class="badge">{badge[r.id]}</em>}
+                  <Icon name="chevR" size={16} class="chev" />
                 </button>
               ))}
             </div>
           </div>
         </div>
       )}
+      <AchievementPops />
     </div>
   );
 }
@@ -155,5 +208,11 @@ function App() {
     </>
   );
 }
+
+// The Android WebView reports 100vh as 0, so every viewport height comes from here instead
+// (styles.css --app-h). Updated on resize: rotation, split screen, a keyboard opening.
+const setAppHeight = () => document.documentElement.style.setProperty('--app-h', `${innerHeight}px`);
+setAppHeight();
+addEventListener('resize', setAppHeight);
 
 render(<App />, document.getElementById('app')!);

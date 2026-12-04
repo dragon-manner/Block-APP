@@ -1,72 +1,10 @@
 import { Fragment, type ComponentChildren } from 'preact';
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { cls, inkCss, inkFill, inkText, type Ink } from '../lib';
 
 // Hand-drawn SVG charts in the ink palette: no chart library (the UI ships inside the Android
 // APK and the VPS binary). Every chart has a hover layer; identity is never colour alone (a
 // legend or a label always names the series).
-
-// ---- Trend: one series over days, with the previous period as a dashed ghost --------------------
-
-export function Trend({ points, prev, labels, format, onPick, height = 190, goal }: {
-  points: number[]; prev?: number[]; labels: string[]; format: (v: number) => string; onPick?: (i: number) => void; height?: number; goal?: number;
-}) {
-  // A narrower box on phones so axis text isn't scaled down to nothing.
-  const W = innerWidth < 640 ? 380 : 640, H = height, B = 22, T = 10;
-  const [hover, setHover] = useState<number | null>(null);
-  const ref = useRef<SVGSVGElement>(null);
-  const n = points.length;
-  const max = Math.max(1, goal ?? 0, ...points, ...(prev ?? [])) * 1.08;
-  const x = (i: number) => (n <= 1 ? W / 2 : (i / (n - 1)) * W);
-  const y = (v: number) => H - B - (v / max) * (H - B - T);
-  // Horizontal tangents at each point: smooth, and never dips below zero between two days.
-  const path = (vals: number[]) =>
-    vals.map((v, i) => (i === 0 ? `M${x(0)} ${y(v)}` : `C ${(x(i - 1) + x(i)) / 2} ${y(vals[i - 1])}, ${(x(i - 1) + x(i)) / 2} ${y(v)}, ${x(i)} ${y(v)}`)).join(' ');
-  const line = path(points);
-  const area = `${line} L ${x(n - 1)} ${H - B} L ${x(0)} ${H - B} Z`;
-  const pick = (e: PointerEvent) => {
-    const r = ref.current!.getBoundingClientRect();
-    const i = Math.round(((e.clientX - r.left) / r.width) * (n - 1));
-    setHover(Math.max(0, Math.min(n - 1, i)));
-  };
-  const grid = [0.25, 0.5, 0.75, 1].map((k) => max * k / 1.08);
-  return (
-    <div class="chart">
-      <svg ref={ref} viewBox={`0 0 ${W} ${H}`} onPointerMove={pick} onPointerLeave={() => setHover(null)} onClick={() => hover !== null && onPick?.(hover)} style={{ cursor: onPick ? 'pointer' : 'default', touchAction: 'pan-y' }}>
-        {grid.map((g, i) => (
-          <g key={i}>
-            <line class="chart-grid" x1={0} x2={W} y1={y(g)} y2={y(g)} />
-            <text class="chart-axis" x={W} y={y(g) - 4} text-anchor="end">{format(g)}</text>
-          </g>
-        ))}
-        {goal ? <line x1={0} x2={W} y1={y(goal)} y2={y(goal)} stroke="var(--bone-muted)" stroke-dasharray="2 5" /> : null}
-        <defs>
-          <linearGradient id="trend-area" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="var(--accent)" stop-opacity=".35" />
-            <stop offset="1" stop-color="var(--accent)" stop-opacity="0" />
-          </linearGradient>
-        </defs>
-        <path class="area-path" d={area} fill="url(#trend-area)" />
-        {prev && prev.length === n && <path d={path(prev)} fill="none" stroke="var(--bone-faint)" stroke-width={1.5} stroke-dasharray="4 5" />}
-        <path class="line-path" d={line} fill="none" stroke="var(--accent)" stroke-width={2.4} stroke-linejoin="round" pathLength={1000} />
-        {points.map((v, i) => n <= 14 && <circle key={i} cx={x(i)} cy={y(v)} r={3.4} fill="var(--ink-850)" stroke="var(--accent)" stroke-width={2} />)}
-        {labels.map((l, i) => l && <text key={'l' + i} class="chart-axis" x={x(i)} y={H - 6} text-anchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}>{l}</text>)}
-        {hover !== null && (
-          <g>
-            <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke="var(--bone-faint)" />
-            <circle cx={x(hover)} cy={y(points[hover])} r={5} fill="var(--accent)" stroke="var(--ink-850)" stroke-width={2} />
-          </g>
-        )}
-      </svg>
-      {hover !== null && (
-        <div class="chart-tip" style={{ left: `${(x(hover) / W) * 100}%`, top: `${(y(points[hover]) / H) * 100}%` }}>
-          {labels[hover] || `#${hover + 1}`} · <b>{format(points[hover])}</b>
-          {prev && prev[hover] !== undefined && <span style={{ opacity: 0.6 }}> · before {format(prev[hover])}</span>}
-        </div>
-      )}
-    </div>
-  );
-}
 
 // ---- Wheel: a two-ring sunburst, groups inside and their items outside ----------------------
 
@@ -149,123 +87,174 @@ export function Wheel({ groups, format, centerLabel = 'Total', onPick }: { group
   );
 }
 
-// ---- Flow: a Sankey across any number of columns (Insights: when → device → category → app) ---
+// ---- Flow: a Sankey built from whole paths (Insights: when → device → category → app) -----------
+//
+// The input is paths, not links: each path is one node per column with a value (an app's time
+// on one device, split across that device's hours). Links are summed from them for drawing,
+// but a selection is answered from the paths, so selecting the Pixel lights only the minutes
+// that actually ran through the Pixel, band by band, and nothing it never touched. The old
+// version walked links transitively; since category → app links are shared by every device,
+// selecting one device lit every app of every category it had touched, on every device.
 
 export type FlowNode = { id: string; label: string; ink: Ink };
-export type FlowLink = { from: string; to: string; value: number };
+export type FlowPath = { keys: string[]; value: number };
+
+/** What of each node flows through `id`: the selection's footprint, per node. */
+export function through(paths: FlowPath[], id: string | null) {
+  const out: Record<string, number> = {};
+  if (!id) return out;
+  for (const p of paths) {
+    if (!p.keys.includes(id)) continue;
+    for (const k of p.keys) out[k] = (out[k] ?? 0) + p.value;
+  }
+  return out;
+}
 
 let flowUid = 0;
 
-export function Flow({ columns, links, format, onPick, heads }: {
-  columns: FlowNode[][]; links: FlowLink[]; format: (v: number) => string; onPick?: (id: string) => void; heads?: string[];
+export function useWidth(min = 300) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setW(Math.max(min, Math.round(el.clientWidth))));
+    ro.observe(el);
+    setW(Math.max(min, Math.round(el.clientWidth)));
+    return () => ro.disconnect();
+  }, []);
+  return [ref, w] as const;
+}
+
+export function Flow({ columns, paths, format, heads, selected, onSelect }: {
+  columns: FlowNode[][]; paths: FlowPath[]; format: (v: number) => string; heads?: string[];
+  selected: string | null; onSelect: (id: string | null) => void;
 }) {
-  const [hot, setHot] = useState<string | null>(null);
+  const [box, measured] = useWidth(300);
+  const [hover, setHover] = useState<string | null>(null);
   const uid = useMemo(() => `fl${++flowUid}`, []);
-  const W = 780, NW = 12, PAD = 9, TOP = heads ? 26 : 8, LEFT = 96, RIGHT = 128;
+  const W = measured || 720;
+  const narrow = W < 560;
   const n = columns.length;
+  const NW = narrow ? 8 : 11, PAD = narrow ? 6 : 8, TOP = heads ? 22 : 6;
+  const LEFT = narrow ? 78 : 104, RIGHT = narrow ? 104 : 150;
   const colX = columns.map((_, i) => LEFT + (i * (W - LEFT - RIGHT - NW)) / Math.max(1, n - 1));
   const layout = useMemo(() => {
-    const inV: Record<string, number> = {}, outV: Record<string, number> = {};
-    for (const l of links) {
-      outV[l.from] = (outV[l.from] ?? 0) + l.value;
-      inV[l.to] = (inV[l.to] ?? 0) + l.value;
-    }
-    // A node is as tall as the larger of what flows in and out; they differ only where a
-    // device reported hours but no apps (or the reverse).
+    const links = new Map<string, { from: string; to: string; value: number }>();
     const val: Record<string, number> = {};
-    for (const c of columns) for (const nd of c) val[nd.id] = Math.max(inV[nd.id] ?? 0, outV[nd.id] ?? 0);
+    for (const p of paths) {
+      for (const k of p.keys) val[k] = (val[k] ?? 0) + p.value;
+      for (let i = 0; i + 1 < p.keys.length; i++) {
+        const key = p.keys[i] + '>' + p.keys[i + 1];
+        const l = links.get(key) ?? { from: p.keys[i], to: p.keys[i + 1], value: 0 };
+        l.value += p.value;
+        links.set(key, l);
+      }
+    }
     const rows = Math.max(...columns.map((c) => c.length));
-    const H = Math.max(260, rows * 34 + TOP + 12);
+    const H = Math.max(narrow ? 300 : 280, rows * (narrow ? 30 : 32) + TOP + 10);
     const k = Math.min(...columns.map((c) => {
       const tot = c.reduce((s, nd) => s + (val[nd.id] ?? 0), 0);
-      return tot ? (H - TOP - 12 - PAD * (c.length - 1)) / tot : Infinity;
+      return tot ? (H - TOP - 10 - PAD * (c.length - 1)) / tot : Infinity;
     }));
     const pos: Record<string, { x: number; y: number; h: number; col: number }> = {};
     columns.forEach((c, ci) => {
       const tot = c.reduce((s, nd) => s + Math.max(2, (val[nd.id] ?? 0) * k), 0) + PAD * (c.length - 1);
-      let y = TOP + (H - TOP - 12 - tot) / 2;
+      let y = TOP + (H - TOP - 10 - tot) / 2;
       for (const nd of c) {
         const h = Math.max(2, (val[nd.id] ?? 0) * k);
         pos[nd.id] = { x: colX[ci], y, h, col: ci };
         y += h + PAD;
       }
     });
-    const so: Record<string, number> = {}, to: Record<string, number> = {};
-    const sorted = [...links].filter((l) => pos[l.from] && pos[l.to]).sort((a, b) => pos[a.to].y - pos[b.to].y || pos[a.from].y - pos[b.from].y);
-    const bands = sorted.map((l) => {
-      const s = pos[l.from], t = pos[l.to];
-      const h = l.value * k;
-      const sy = s.y + (so[l.from] ?? 0);
-      so[l.from] = (so[l.from] ?? 0) + h;
-      const ty = t.y + (to[l.to] ?? 0);
-      to[l.to] = (to[l.to] ?? 0) + h;
-      const x0 = s.x + NW, x1 = t.x, mx = (x0 + x1) / 2;
-      return { l, x0, x1, d: `M${x0} ${sy} C ${mx} ${sy}, ${mx} ${ty}, ${x1} ${ty} L ${x1} ${ty + h} C ${mx} ${ty + h}, ${mx} ${sy + h}, ${x0} ${sy + h} Z` };
+    // Bands leave a node in the order of their other end, so they don't cross at the node.
+    const so: Record<string, number> = {}, ti: Record<string, number> = {};
+    const list = [...links.values()].filter((l) => pos[l.from] && pos[l.to]);
+    const bySrc = [...list].sort((a, b) => pos[a.to].y - pos[b.to].y);
+    const byDst = [...list].sort((a, b) => pos[a.from].y - pos[b.from].y);
+    const sy: Record<string, number> = {}, ty: Record<string, number> = {};
+    for (const l of bySrc) { sy[l.from + '>' + l.to] = pos[l.from].y + (so[l.from] ?? 0); so[l.from] = (so[l.from] ?? 0) + l.value * k; }
+    for (const l of byDst) { ty[l.from + '>' + l.to] = pos[l.to].y + (ti[l.to] ?? 0); ti[l.to] = (ti[l.to] ?? 0) + l.value * k; }
+    const band = (x0: number, y0: number, x1: number, y1: number, h: number) => {
+      const mx = (x0 + x1) / 2;
+      return `M${x0} ${y0} C ${mx} ${y0}, ${mx} ${y1}, ${x1} ${y1} L ${x1} ${y1 + h} C ${mx} ${y1 + h}, ${mx} ${y0 + h}, ${x0} ${y0 + h} Z`;
+    };
+    const bands = list.map((l) => {
+      const key = l.from + '>' + l.to;
+      return { l, key, x0: pos[l.from].x + NW, x1: pos[l.to].x, y0: sy[key], y1: ty[key], h: l.value * k };
     });
-    return { pos, bands, H, val };
-  }, [columns, links]);
+    return { pos, bands, H, val, k, band };
+  }, [columns, paths, W]);
+  const active = selected ?? hover;
+  const lit = useMemo(() => through(paths, active), [paths, active]);
+  // The lit share of each link, from the paths that run through the selection.
+  const litLinks = useMemo(() => {
+    const out: Record<string, number> = {};
+    if (!active) return out;
+    for (const p of paths) {
+      if (!p.keys.includes(active)) continue;
+      for (let i = 0; i + 1 < p.keys.length; i++) {
+        const key = p.keys[i] + '>' + p.keys[i + 1];
+        out[key] = (out[key] ?? 0) + p.value;
+      }
+    }
+    return out;
+  }, [paths, active]);
   const nodes = columns.flat();
   const inkOf: Record<string, Ink> = {};
   for (const nd of nodes) inkOf[nd.id] = nd.ink;
-  // Hovering a node lights its whole path, upstream and downstream, not just its own links.
-  const lit = useMemo(() => {
-    if (!hot) return null;
-    const on = new Set([hot]);
-    const walk = (dir: 'from' | 'to') => {
-      let frontier = [hot];
-      while (frontier.length) {
-        const next: string[] = [];
-        for (const l of links) {
-          const a = dir === 'to' ? l.from : l.to, b = dir === 'to' ? l.to : l.from;
-          if (frontier.includes(a) && !on.has(b)) { on.add(b); next.push(b); }
-        }
-        frontier = next;
-      }
-    };
-    walk('to');
-    walk('from');
-    return on;
-  }, [hot, links]);
-  const isLit = (l: FlowLink) => !lit || (lit.has(l.from) && lit.has(l.to) && (l.from === hot || l.to === hot || layout.pos[l.from].col !== layout.pos[hot!].col));
+  const { pos, bands, H, val, k, band } = layout;
   return (
-    <div class="chart hscroll">
-      <svg viewBox={`0 0 ${W} ${layout.H}`} style={{ minWidth: 600 }} onPointerLeave={() => setHot(null)}>
-        <defs>
-          {layout.bands.map(({ l, x0, x1 }, i) => (
-            <linearGradient key={i} id={`${uid}-${i}`} gradientUnits="userSpaceOnUse" x1={x0} x2={x1} y1="0" y2="0">
-              <stop offset="0" stop-color={inkOf[l.from]?.color ?? '#888'} />
-              <stop offset="1" stop-color={inkOf[l.to]?.color ?? '#888'} />
-            </linearGradient>
+    <div class="chart" ref={box}>
+      {measured > 0 && (
+        <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} onPointerLeave={() => setHover(null)} role="img" aria-label="How screen time flows from devices to categories to apps">
+          <defs>
+            {bands.map(({ l, x0, x1 }, i) => (
+              <linearGradient key={i} id={`${uid}-${i}`} gradientUnits="userSpaceOnUse" x1={x0} x2={x1} y1="0" y2="0">
+                <stop offset="0" stop-color={inkOf[l.from]?.color ?? '#888'} />
+                <stop offset="1" stop-color={inkOf[l.to]?.color ?? '#888'} />
+              </linearGradient>
+            ))}
+            <clipPath id={`${uid}-reveal`}><rect class="flow-reveal" x="0" y="0" width={W} height={H} /></clipPath>
+          </defs>
+          {heads?.map((h, i) => (
+            <text key={h} class="flow-head" x={i === 0 ? colX[i] + NW : i === n - 1 ? colX[i] : colX[i] + NW / 2} y={12} text-anchor={i === 0 ? 'end' : i === n - 1 ? 'start' : 'middle'}>{h}</text>
           ))}
-          <clipPath id={`${uid}-reveal`}><rect class="flow-reveal" x="0" y="0" width={W} height={layout.H} /></clipPath>
-        </defs>
-        {heads?.map((h, i) => (
-          <text key={h} class="flow-head" x={i === 0 ? colX[i] + NW : i === n - 1 ? colX[i] : colX[i] + NW / 2} y={12} text-anchor={i === 0 ? 'end' : i === n - 1 ? 'start' : 'middle'}>{h}</text>
-        ))}
-        <g clip-path={`url(#${uid}-reveal)`}>
-          {layout.bands.map(({ l, d }, i) => (
-            <path key={i} class="flow-link" d={d} fill={`url(#${uid}-${i})`} opacity={lit ? (isLit(l) ? 0.78 : 0.05) : 0.36}>
-              <title>{`${nodes.find((x) => x.id === l.from)?.label} → ${nodes.find((x) => x.id === l.to)?.label}: ${format(l.value)}`}</title>
-            </path>
-          ))}
-        </g>
-        {nodes.map((nd, ni) => {
-          const p = layout.pos[nd.id];
-          if (!p) return null;
-          const left = p.col === 0;
-          const tx = left ? p.x - 8 : p.x + NW + 8;
-          const dim = lit && !lit.has(nd.id);
-          const max = p.col === n - 1 ? 17 : 13;
-          return (
-            <g key={nd.id} class={cls('flow-node', dim && 'dim')} style={{ animationDelay: `${0.2 + ni * 0.02}s` }} onPointerEnter={() => setHot(nd.id)} onClick={() => onPick?.(nd.id)}>
-              <rect x={p.x - 2} y={p.y - 2} width={NW + 4} height={p.h + 4} rx={5} fill="transparent" />
-              <rect x={p.x} y={p.y} width={NW} height={p.h} rx={4} fill={inkFill(nd.ink)} />
-              <text class="flow-label" x={tx} y={p.y + p.h / 2 - (p.h > 24 ? 3 : -4)} text-anchor={left ? 'end' : 'start'}>{nd.label.length > max ? nd.label.slice(0, max - 1) + '…' : nd.label}</text>
-              {p.h > 24 && <text class="flow-sub" x={tx} y={p.y + p.h / 2 + 11} text-anchor={left ? 'end' : 'start'}>{format(layout.val[nd.id] ?? 0)}</text>}
-            </g>
-          );
-        })}
-      </svg>
+          <g clip-path={`url(#${uid}-reveal)`}>
+            {bands.map(({ l, x0, x1, y0, y1, h }, i) => (
+              <path key={'b' + i} class="flow-band" d={band(x0, y0, x1, y1, h)} fill={`url(#${uid}-${i})`} opacity={active ? 0.1 : 0.34}>
+                <title>{`${nodes.find((x) => x.id === l.from)?.label} → ${nodes.find((x) => x.id === l.to)?.label}: ${format(l.value)}`}</title>
+              </path>
+            ))}
+            {active && bands.map(({ key, x0, x1, y0, y1 }, i) => {
+              const v = litLinks[key];
+              return v ? <path key={'l' + i} class="flow-band" d={band(x0, y0, x1, y1, v * k)} fill={`url(#${uid}-${i})`} opacity={0.85} /> : null;
+            })}
+          </g>
+          {nodes.map((nd, ni) => {
+            const p = pos[nd.id];
+            if (!p) return null;
+            const first = p.col === 0, last = p.col === n - 1;
+            const tx = first ? p.x - 6 : p.x + NW + 6;
+            const on = !active || (lit[nd.id] ?? 0) > 0;
+            const max = last ? (narrow ? 14 : 20) : first ? (narrow ? 11 : 14) : narrow ? 14 : 16;
+            const lh = active && lit[nd.id] ? lit[nd.id] * k : 0;
+            const showSub = p.h > 22 && (!narrow || last || first);
+            return (
+              <g key={nd.id} class={cls('flow-node', !on && 'dim')} style={{ animationDelay: `${0.15 + ni * 0.015}s` }}
+                onPointerEnter={(e) => e.pointerType === 'mouse' && setHover(nd.id)}
+                onClick={() => onSelect(selected === nd.id ? null : nd.id)}>
+                <rect class="flow-hit" x={first ? 0 : p.x - 4} y={p.y - 3} width={first ? p.x + NW + 4 : last ? W - p.x + 4 : NW + 90} height={p.h + 6} fill="transparent" />
+                <rect x={p.x} y={p.y} width={NW} height={p.h} rx={2} fill={inkFill(nd.ink)} opacity={active && !lh ? 0.5 : 1} />
+                {lh > 0 && lh < p.h - 0.5 && <rect x={p.x - 2} y={p.y} width={NW + 4} height={lh} rx={2} fill="none" stroke="var(--text)" stroke-width="1.2" />}
+                {selected === nd.id && <rect x={p.x - 3} y={p.y - 3} width={NW + 6} height={p.h + 6} rx={3} fill="none" stroke="var(--text)" stroke-width="1.5" />}
+                <text class="flow-label" x={tx} y={p.y + p.h / 2 + (showSub ? -2 : 4)} text-anchor={first ? 'end' : 'start'}>{nd.label.length > max ? nd.label.slice(0, max - 1) + '…' : nd.label}</text>
+                {showSub && <text class="flow-sub" x={tx} y={p.y + p.h / 2 + 11} text-anchor={first ? 'end' : 'start'}>{active && lit[nd.id] !== undefined && lit[nd.id] < (val[nd.id] ?? 0) - 1 ? `${format(lit[nd.id])} of ${format(val[nd.id] ?? 0)}` : format(val[nd.id] ?? 0)}</text>}
+              </g>
+            );
+          })}
+        </svg>
+      )}
     </div>
   );
 }
@@ -315,7 +304,7 @@ function squarify(vals: number[], W: number, H: number): Rect[] {
 }
 
 export function Treemap({ items, format, tall, onPick }: { items: { id: string; label: string; sub: string; value: number; ink: Ink }[]; format: (v: number) => string; tall?: boolean; onPick?: (id: string) => void }) {
-  const W = 100, H = tall ? 100 : 56;
+  const W = 100, H = tall || innerWidth < 640 ? 100 : 56;
   const list = items.filter((x) => x.value > 0);
   const rects = squarify(list.map((x) => x.value), W, H);
   return (
@@ -335,7 +324,7 @@ export function Treemap({ items, format, tall, onPick }: { items: { id: string; 
             {!small && (
               <>
                 <b style={solid ? undefined : { background: 'var(--ink-850)', padding: '1px 5px', borderRadius: 5, alignSelf: 'flex-start' }}>{it.label}</b>
-                <span style={solid ? undefined : { background: 'var(--ink-850)', padding: '1px 5px', borderRadius: 5, alignSelf: 'flex-start' }}>{format(it.value)}</span>
+                {r.h >= 20 && <span style={solid ? undefined : { background: 'var(--ink-850)', padding: '1px 5px', borderRadius: 5, alignSelf: 'flex-start' }}>{format(it.value)}</span>}
               </>
             )}
           </div>
@@ -345,32 +334,121 @@ export function Treemap({ items, format, tall, onPick }: { items: { id: string; 
   );
 }
 
-// ---- Heatmap: weekday × hour, one hue from faint to full ----------------------------------------
+// ---- Columns: one bar per day or hour, stacked by whatever names the time --------------------
+//
+// Drawn at the container's real pixel width (useWidth), so axis text stays 10.5px on a phone
+// instead of being scaled down with a fixed viewBox. A tap shows the column's breakdown; a
+// second tap (or a click with a mouse) opens it, where there is somewhere to open.
 
-const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const NICE = [1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 14400, 21600, 28800, 43200, 86400, 172800];
 
-export function Heatmap({ grid, format }: { grid: number[][]; format: (v: number) => string }) {
-  const max = Math.max(1, ...grid.flat());
+export type ColSeg = { key: string; value: number; color: string; name: string };
+export type Col = { label: string; segs: ColSeg[]; title?: string; marker?: number };
+
+export function Columns({ cols, height = 170, format, onPick, avg, goal, goalLabel = 'Goal', bands, highlight, axis = true, markerLabel = 'Before', minW = 280, compactTip }: {
+  cols: Col[]; height?: number; format: (v: number) => string; onPick?: (i: number) => void; avg?: number; goal?: number; goalLabel?: string;
+  bands?: { from: number; to: number; label: string }[]; highlight?: number; axis?: boolean; markerLabel?: string; minW?: number; compactTip?: boolean;
+}) {
+  const [box, measured] = useWidth(minW);
+  const [hover, setHover] = useState<number | null>(null);
+  const W = measured || 600, H = height;
+  const L = axis ? 34 : 0, B = 18, T = bands ? 16 : 6;
+  const n = cols.length;
+  const totals = cols.map((c) => c.segs.reduce((s, x) => s + x.value, 0));
+  const top = Math.max(1, goal ?? 0, avg ?? 0, ...totals, ...cols.map((c) => c.marker ?? 0));
+  // Round gridlines (1h, 2h, 30m, 10 reels), not halves of whatever the tallest bar was.
+  const step = NICE.find((x) => top / x <= 3) ?? NICE[NICE.length - 1];
+  const max = Math.max(top * 1.08, step);
+  const slot = (W - L) / Math.max(1, n);
+  const bw = Math.max(2, Math.min(36, slot * (n > 20 ? 0.66 : 0.6)));
+  const x = (i: number) => L + i * slot + (slot - bw) / 2;
+  const y = (v: number) => H - B - (v / max) * (H - B - T);
+  const ticks = Array.from({ length: Math.floor(max / step) }, (_, i) => (i + 1) * step);
+  const every = n > 24 ? Math.ceil(n / 8) : n > 14 ? 3 : 1;
+  const pick = (e: PointerEvent) => {
+    const r = (e.currentTarget as SVGElement).getBoundingClientRect();
+    const i = Math.floor(((e.clientX - r.left) / r.width * W - L) / slot);
+    return i >= 0 && i < n ? i : null;
+  };
+  const h = hover;
   return (
-    <div class="hscroll">
-      <div class="heat" style={{ minWidth: 520 }}>
-        <span />
-        {Array.from({ length: 24 }, (_, h) => <span key={h} class="heat-label" style={{ textAlign: 'center' }}>{h % 6 === 0 ? (h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`) : ''}</span>)}
-        {grid.map((row, d) => (
-          <Fragment key={d}>
-            <span class="heat-label">{WD[d]}</span>
-            {row.map((v, h) => (
-              <span
-                key={`${d}-${h}`}
-                class="heat-cell"
-                title={`${WD[d]} ${h}:00 · ${format(v)} on average`}
-                style={{ background: v > 0 ? `rgba(96, 165, 250, ${0.12 + 0.88 * Math.pow(v / max, 0.8)})` : undefined, animationDelay: `${(d * 24 + h) * 0.003}s` }}
-              />
-            ))}
-          </Fragment>
-        ))}
-      </div>
-      <div class="row gap mt-s muted small"><span>Less</span>{[0.12, 0.3, 0.55, 0.8, 1].map((a) => <span key={a} style={{ width: 14, height: 14, borderRadius: 3, background: `rgba(96,165,250,${a})` }} />)}<span>More</span></div>
+    <div class="chart" ref={box}>
+      {measured > 0 && (
+        <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H}
+          onPointerMove={(e) => e.pointerType === 'mouse' && setHover(pick(e))}
+          onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(null)}
+          onClick={(e) => {
+            const i = pick(e as unknown as PointerEvent);
+            if (i === null) return setHover(null);
+            // WebKitGTK (the Linux desktop app) leaves pointerType empty on click: only a
+            // real touch or pen gets the tap-to-preview step, or a mouse would need two clicks.
+            const touch = ['touch', 'pen'].includes((e as any).pointerType);
+            if (touch && hover !== i) setHover(i);
+            else if (onPick) onPick(i);
+            else setHover(hover === i ? null : i);
+          }}
+          style={{ cursor: onPick ? 'pointer' : 'default' }}>
+          {bands?.map((b, i) => (
+            <g key={'bd' + i}>
+              {i % 2 === 1 && <rect x={L + b.from * slot} y={T - 14} width={(b.to - b.from) * slot} height={H - B - T + 14} fill="rgba(255,255,255,.025)" />}
+              <text class="chart-axis" x={L + b.from * slot + 4} y={T - 4}>{b.label}</text>
+            </g>
+          ))}
+          {axis && ticks.map((v, i) => (
+            <g key={'t' + i}>
+              <line class="chart-grid" x1={L} x2={W} y1={y(v)} y2={y(v)} />
+              <text class="chart-axis" x={L - 6} y={y(v) + 3.5} text-anchor="end">{format(v)}</text>
+            </g>
+          ))}
+          <line class="chart-base" x1={L} x2={W} y1={H - B} y2={H - B} />
+          {cols.map((c, i) => {
+            let acc = 0;
+            const segs = c.segs.filter((sg) => sg.value > 0);
+            return (
+              <g key={i} opacity={h !== null && h !== i ? 0.55 : 1}>
+                {h === i && <rect x={L + i * slot} y={T} width={slot} height={H - B - T} fill="rgba(255,255,255,.04)" />}
+                {segs.map((sg, k) => {
+                  const y1 = y(acc + sg.value), y0 = y(acc);
+                  acc += sg.value;
+                  const top = k === segs.length - 1;
+                  // 1px of surface between stacked segments so neighbours never merge.
+                  const hh = Math.max(0.5, y0 - y1 - (top ? 0 : 1));
+                  return <rect key={sg.key} class="col-rect" style={{ animationDelay: `${Math.min(0.4, i * 0.012)}s` }} x={x(i)} y={y1} width={bw} height={hh} rx={top ? Math.min(2.5, bw / 3) : 0} fill={sg.color} />;
+                })}
+                {i === highlight && <circle cx={x(i) + bw / 2} cy={H - B + 2} r={2} fill="var(--lime)" />}
+                {c.marker !== undefined && c.marker > 0 && <line x1={x(i) - 2} x2={x(i) + bw + 2} y1={y(c.marker)} y2={y(c.marker)} stroke="var(--text-2)" stroke-width="2" stroke-linecap="round" opacity=".7" />}
+                {c.label && i % every === 0 && <text class="chart-axis" x={x(i) + bw / 2} y={H - 4} text-anchor="middle" fill={i === highlight ? 'var(--text)' : undefined}>{c.label}</text>}
+              </g>
+            );
+          })}
+          {avg !== undefined && avg > 0 && (
+            <g>
+              <line x1={L} x2={W} y1={y(avg)} y2={y(avg)} stroke="var(--text-2)" stroke-dasharray="3 4" />
+              <text class="chart-axis chart-label" x={W} y={y(avg) - 4} text-anchor="end" style={{ fill: 'var(--text-2)' }}>avg {format(avg)}</text>
+            </g>
+          )}
+          {goal !== undefined && goal > 0 && (
+            <g>
+              <line x1={L} x2={W} y1={y(goal)} y2={y(goal)} stroke="var(--lime)" stroke-dasharray="2 4" opacity=".8" />
+              <text class="chart-axis chart-label" x={L + 4} y={y(goal) - 4} style={{ fill: 'var(--lime)' }}>{goalLabel} {format(goal)}</text>
+            </g>
+          )}
+        </svg>
+      )}
+      {h !== null && cols[h] && (
+        <div class="chart-tip" style={{ left: `${Math.min(84, Math.max(16, ((x(h) + bw / 2) / W) * 100))}%`, top: `${(y(totals[h]) / H) * 100}%` }}>
+          {cols[h].title || cols[h].label} · <b>{format(totals[h])}</b>
+          {cols[h].marker !== undefined && <span class="muted"> · {markerLabel} {format(cols[h].marker!)}</span>}
+          {!compactTip && cols[h].segs.filter((sg) => sg.value > 0).length > 1 && (
+            <div class="tip-rows">
+              {[...cols[h].segs].filter((sg) => sg.value > 0).sort((a, b) => b.value - a.value).slice(0, 6).map((sg) => (
+                <Fragment key={sg.key}><i style={{ background: sg.color }} /><span>{sg.name}</span><span>{format(sg.value)}</span></Fragment>
+              ))}
+            </div>
+          )}
+          {onPick && <div class="muted small" style={{ marginTop: 4 }}>Tap again to open</div>}
+        </div>
+      )}
     </div>
   );
 }

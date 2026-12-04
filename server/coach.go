@@ -1,0 +1,441 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"time"
+)
+
+// The coach turns the rules into a plan for right now. It scores each day (focus against the
+// goal, time on distracting categories, reels, deadlines), sets three checkpoints a day by
+// which a share of the focus goal has to be done, and says what to do next: a session of a
+// given length, a task, or a break that was earned. Checkpoints settle on their own from the
+// ticker: met pays coins and break minutes; missed, with penalties.coachLockdown on, adds a
+// debt that locks distracting categories everywhere until a 25-minute session clears it, the
+// same way a missed daily goal does (tasks.kind='coach', see lockdown and clearDebt).
+//
+// It is advice plus one opt-in consequence. Like everything else, it never loosens a rule.
+
+type Checkpoint struct {
+	At     string `json:"at"`   // local "12:00"
+	Ts     int64  `json:"ts"`   // the same moment, ms
+	Need   int    `json:"need"` // focused minutes due by then
+	Have   int    `json:"have"`
+	Status string `json:"status"` // upcoming | next | met | missed
+}
+
+type CoachAction struct {
+	Kind    string `json:"kind"` // focus | break | task | none
+	Minutes int    `json:"minutes"`
+	TaskID  int64  `json:"taskId"`
+	Label   string `json:"label"`
+}
+
+type CoachDay struct {
+	Date        string `json:"date"`
+	Score       int    `json:"score"` // -1: no device reported that day
+	Focus       int    `json:"focus"`
+	Distracting int    `json:"distracting"` // seconds
+}
+
+type Coach struct {
+	Score       int          `json:"score"` // today so far, 0-100, judged against the pace
+	WeekScore   int          `json:"weekScore"`
+	Days        []CoachDay   `json:"days"` // the last 7 finished days, oldest first
+	Mood        string       `json:"mood"` // locked | focusing | behind | onTrack | ahead | done | rest
+	Headline    string       `json:"headline"`
+	Detail      string       `json:"detail"`
+	Action      CoachAction  `json:"action"`
+	Checkpoints []Checkpoint `json:"checkpoints"`
+	Goal        int          `json:"goal"`
+	GoalSet     bool         `json:"goalSet"`
+	Focus       int          `json:"focus"`       // today, including the live part of a session
+	Distracting int          `json:"distracting"` // seconds today
+	Lockdown    bool         `json:"lockdown"`    // penalties.coachLockdown
+}
+
+// Hours of the day and the share of the goal due by each. The day's plan is judged between
+// these, and the goal itself is settled at midnight (settle, missedGoal).
+var checkpointPlan = []struct {
+	hour  int
+	share float64
+}{{12, 0.3}, {16, 0.65}, {20, 0.9}}
+
+// A checkpoint settles only this soon after it passes. The ticker runs every 20s; anything
+// later means the server was down or the switch was just turned on, and a lockdown for a
+// moment nobody was watching would be unfair.
+const checkpointWindowMs = 30 * 60 * 1000
+
+// Recommended session lengths, shortest first. 240 is focusStart's ceiling.
+var sessionSizes = []int{25, 45, 60, 90, 120, 180}
+
+func coachGoal(u *User) (int, bool) {
+	if u.Rules.DailyFocusGoal > 0 {
+		return u.Rules.DailyFocusGoal, true
+	}
+	return 60, false // advice still needs a yardstick; nothing is enforced against it
+}
+
+func roundUp5(v int) int { return (v + 4) / 5 * 5 }
+
+func sizeFor(min int) int {
+	for _, s := range sessionSizes {
+		if s >= min {
+			return s
+		}
+	}
+	return sessionSizes[len(sessionSizes)-1]
+}
+
+func (s *Server) checkpointTs(u *User, date string, hour int) int64 {
+	t, err := time.ParseInLocation("2006-01-02", date, u.loc)
+	if err != nil {
+		return 0
+	}
+	return time.Date(t.Year(), t.Month(), t.Day(), hour, 0, 0, 0, u.loc).UnixMilli()
+}
+
+// liveFocus is today's completed focus plus the elapsed work of a running session, so a
+// checkpoint that passes mid-session counts the minutes already done.
+func (s *Server) liveFocus(u *User) int {
+	n := s.focusMinutes(u, u.today())
+	if f := s.activeFocus(u.ID); f != nil {
+		now := nowMs()
+		for _, p := range f.Phases {
+			if p.Kind == "work" && now > p.Start {
+				n += int((min(now, p.End) - p.Start) / 60000)
+			}
+		}
+	}
+	return n
+}
+
+// categoryOf names a target's category the way the UI does (lib.ts targetInfo): an exact
+// catalog id, else the catalog entry a raw "android:", "desktop:" or "web:" id would match on
+// a device with this catalog, so history stored before a target existed still counts.
+func (s *Server) categoryOf(u *User, target string) string {
+	if c, ok := u.Rules.CategoryOverrides[target]; ok {
+		return c
+	}
+	kind, rest, _ := strings.Cut(target, ":")
+	for _, t := range s.catalog.Targets {
+		if t.ID == target {
+			return t.Category
+		}
+	}
+	for _, t := range s.catalog.Targets {
+		switch kind {
+		case "android":
+			if slices.Contains(t.Android, rest) {
+				return t.Category
+			}
+		case "web":
+			d := strings.TrimPrefix(rest, "www.")
+			for _, m := range t.Domains {
+				if d == m || strings.HasSuffix(d, "."+m) {
+					return t.Category
+				}
+			}
+		case "desktop":
+			app := strings.ToLower(rest)
+			parts := strings.FieldsFunc(app, func(r rune) bool { return r == '.' || r == '-' || r == '_' || r == ' ' })
+			for _, m := range t.Desktop {
+				if app == m || (strings.HasSuffix(m, "_") && strings.HasPrefix(app, m)) || slices.Contains(parts, m) {
+					return t.Category
+				}
+			}
+		}
+	}
+	return "other"
+}
+
+func (s *Server) distractingSeconds(u *User, from, to string) map[string]int {
+	out := map[string]int{}
+	dis := s.catalog.distracting()
+	rows, err := s.db.Query(`SELECT date, target, SUM(seconds) FROM usage WHERE user_id=? AND date>=? AND date<=? GROUP BY date, target`, u.ID, from, to)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var d, t string
+		var sec int
+		_ = rows.Scan(&d, &t, &sec)
+		if dis[s.categoryOf(u, t)] {
+			out[d] += sec
+		}
+	}
+	return out
+}
+
+// dayScore weighs a day out of 100: half focus against the goal, a quarter time kept off
+// distractions (three hours scores zero), a tenth reels, the rest deadlines kept.
+func dayScore(focus, goal, distracting, reels int, reelLimit *int, onTime, overdue int) int {
+	f := math.Min(1, float64(focus)/float64(max(1, goal)))
+	d := 1 - math.Min(1, float64(distracting)/10800)
+	cap := 40
+	if reelLimit != nil {
+		cap = max(5, *reelLimit)
+	}
+	r := 1 - math.Min(1, float64(reels)/float64(cap))
+	t := float64(onTime+1) / float64(onTime+overdue+1)
+	return int(math.Round(100 * (0.5*f + 0.25*d + 0.1*r + 0.15*t)))
+}
+
+func (s *Server) tasksOnTimeAndOverdue(u *User, date string) (onTime, overdue int) {
+	from, to := u.dayStart(date), u.dayStart(addDays(date, 1))
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE user_id=? AND kind='' AND status='done' AND due>0 AND done_at<=due AND done_at>=? AND done_at<?`, u.ID, from, to).Scan(&onTime)
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM tasks WHERE user_id=? AND kind='' AND penalized=1 AND due>=? AND due<?`, u.ID, from, to).Scan(&overdue)
+	return
+}
+
+func (s *Server) coachDays(u *User, goal int) []CoachDay {
+	today := u.today()
+	from, to := addDays(today, -7), addDays(today, -1)
+	dis := s.distractingSeconds(u, from, to)
+	out := []CoachDay{}
+	for d := from; d <= to; d = addDays(d, 1) {
+		var reported, reels int
+		_ = s.db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(reels),0) FROM hours WHERE user_id=? AND date=?`, u.ID, d).Scan(&reported, &reels)
+		focus := s.focusMinutes(u, d)
+		cd := CoachDay{Date: d, Score: -1, Focus: focus, Distracting: dis[d]}
+		if reported > 0 || focus > 0 {
+			day := s.day(u.ID, d)
+			var limit *int
+			if day.ReelLimit.Valid {
+				v := int(day.ReelLimit.Int64)
+				limit = &v
+			}
+			ot, od := s.tasksOnTimeAndOverdue(u, d)
+			cd.Score = dayScore(focus, goal, dis[d], reels, limit, ot, od)
+		}
+		out = append(out, cd)
+	}
+	return out
+}
+
+func (s *Server) checkpoints(u *User, goal, have int) []Checkpoint {
+	today := u.today()
+	now := nowMs()
+	out := make([]Checkpoint, 0, len(checkpointPlan))
+	next := false
+	for _, c := range checkpointPlan {
+		cp := Checkpoint{At: fmt.Sprintf("%02d:00", c.hour), Ts: s.checkpointTs(u, today, c.hour), Need: roundUp5(int(math.Ceil(float64(goal) * c.share))), Have: have}
+		switch {
+		case now >= cp.Ts && s.ledgerCount(u.ID, "coach-ok", today+"@"+cp.At) > 0:
+			cp.Status = "met"
+		case now >= cp.Ts && s.ledgerCount(u.ID, "coach-miss", today+"@"+cp.At) > 0:
+			cp.Status = "missed"
+		case now >= cp.Ts:
+			// Passed while nothing was settling it (see checkpointWindowMs): judged, not paid.
+			if have >= cp.Need {
+				cp.Status = "met"
+			} else {
+				cp.Status = "missed"
+			}
+		case !next:
+			cp.Status, next = "next", true
+		default:
+			cp.Status = "upcoming"
+		}
+		out = append(out, cp)
+	}
+	return out
+}
+
+// settleCheckpoints pays or charges each checkpoint once, just after it passes. Called from
+// freshUser under s.mu.
+func (s *Server) settleCheckpoints(u *User) bool {
+	goal, set := coachGoal(u)
+	if !set {
+		return false
+	}
+	today := u.today()
+	now := nowMs()
+	changed := false
+	var have = -1
+	for _, c := range checkpointPlan {
+		at := fmt.Sprintf("%02d:00", c.hour)
+		ts := s.checkpointTs(u, today, c.hour)
+		if now < ts || now-ts > checkpointWindowMs {
+			continue
+		}
+		ref := today + "@" + at
+		if s.ledgerCount(u.ID, "coach-ok", ref) > 0 || s.ledgerCount(u.ID, "coach-miss", ref) > 0 {
+			continue
+		}
+		// A day no device has reported yet (asleep, phone off) isn't judged.
+		var reported int
+		_ = s.db.QueryRow(`SELECT COUNT(*) FROM hours WHERE user_id=? AND date=?`, u.ID, today).Scan(&reported)
+		if reported == 0 {
+			continue
+		}
+		if have < 0 {
+			have = s.liveFocus(u)
+		}
+		need := roundUp5(int(math.Ceil(float64(goal) * c.share)))
+		if have >= need {
+			s.addLedgerB(u.ID, 10, 20, 5, "coach-ok", ref)
+		} else {
+			s.addLedger(u.ID, 0, 0, "coach-miss", ref)
+			if u.Rules.Penalties.CoachLockdown {
+				_, _ = s.db.Exec(`INSERT INTO tasks(user_id, title, notes, due, est, created, penalized, kind) VALUES(?,?,?,?,1,?,1,'coach')`,
+					u.ID, fmt.Sprintf("Catch up: the %s checkpoint", hourLabel(c.hour)),
+					fmt.Sprintf("%d of %d focused minutes by %s. A 25-minute focus session clears this.", have, need, hourLabel(c.hour)),
+					now, now)
+			}
+		}
+		changed = true
+	}
+	return changed
+}
+
+func hourLabel(h int) string {
+	switch {
+	case h == 0:
+		return "midnight"
+	case h == 12:
+		return "noon"
+	case h < 12:
+		return fmt.Sprintf("%d AM", h)
+	default:
+		return fmt.Sprintf("%d PM", h-12)
+	}
+}
+
+func (s *Server) coach(u *User, e Enforce, w Wallet) Coach {
+	goal, set := coachGoal(u)
+	focus := s.liveFocus(u)
+	today := u.today()
+	c := Coach{Goal: goal, GoalSet: set, Focus: focus, Lockdown: u.Rules.Penalties.CoachLockdown}
+	c.Distracting = s.distractingSeconds(u, today, today)[today]
+	c.Days = s.coachDays(u, goal)
+	sum, n := 0, 0
+	for _, d := range c.Days {
+		if d.Score >= 0 {
+			sum += d.Score
+			n++
+		}
+	}
+	c.WeekScore = -1
+	if n > 0 {
+		c.WeekScore = sum / n
+	}
+	c.Checkpoints = s.checkpoints(u, goal, focus)
+
+	// Today is judged against the pace (the goal pro-rated from 8 AM to 10 PM), not the whole
+	// goal, so a good morning scores well before the evening's work is done.
+	now := u.now()
+	frac := math.Max(0.1, math.Min(1, (float64(now.Hour())+float64(now.Minute())/60-8)/14))
+	ot, od := s.tasksOnTimeAndOverdue(u, today)
+	c.Score = dayScore(focus, max(1, int(float64(goal)*frac)), c.Distracting, e.Reels.Others+e.Reels.Mine, e.Reels.Limit, ot, od)
+
+	var next *Checkpoint
+	for i := range c.Checkpoints {
+		if c.Checkpoints[i].Status == "next" {
+			next = &c.Checkpoints[i]
+			break
+		}
+	}
+	weekNote := ""
+	if c.WeekScore >= 0 && c.WeekScore < 45 {
+		weekNote = fmt.Sprintf(" Your last week scored %d out of 100.", c.WeekScore)
+	}
+	focusAct := func(m int, label string) CoachAction {
+		return CoachAction{Kind: "focus", Minutes: min(240, m), Label: label}
+	}
+	var overdueID int64
+	var overdueTitle string
+	_ = s.db.QueryRow(`SELECT id, title FROM tasks WHERE user_id=? AND status='open' AND kind='' AND due>0 AND due<? ORDER BY due LIMIT 1`, u.ID, nowMs()).Scan(&overdueID, &overdueTitle)
+
+	switch {
+	case e.Lockdown.Active:
+		c.Mood = "locked"
+		c.Headline = "Work off the lockdown."
+		c.Detail = fmt.Sprintf("Distractions stay closed on every device until %q is cleared. Each 25-minute session clears one debt.", e.Lockdown.Tasks[0])
+		c.Action = focusAct(25, "Work it off")
+	case e.Focus != nil:
+		c.Mood = "focusing"
+		left := max(0, int((e.Focus.Ends-nowMs())/60000))
+		c.Headline = "Stay with it."
+		c.Detail = fmt.Sprintf("%d minutes left. When it ends you'll be at %d of %d minutes today.", left, focus+left, goal)
+		c.Action = CoachAction{Kind: "none"}
+	case overdueID != 0:
+		c.Mood = "behind"
+		c.Headline = "Finish what's overdue first."
+		c.Detail = fmt.Sprintf("%q is past its deadline. Put a session on it now.", overdueTitle)
+		c.Action = CoachAction{Kind: "task", Minutes: 45, TaskID: overdueID, Label: "Focus on it"}
+	case focus >= goal:
+		c.Mood = "done"
+		c.Headline = "Goal done. The rest of the day is yours."
+		c.Detail = fmt.Sprintf("%d focused minutes today.", focus)
+		if w.Breaks >= 10 && len(u.Rules.AppLimits) > 0 {
+			m := min(30, w.Breaks/5*5, max(0, w.BreakDaily-w.BreakToday)/5*5)
+			if m >= 5 {
+				c.Detail += fmt.Sprintf(" You've banked %d minutes of free time: take %d off your app limits.", w.Breaks, m)
+				c.Action = CoachAction{Kind: "break", Minutes: m, Label: fmt.Sprintf("Take %d min off", m)}
+			}
+		}
+		if c.Action.Kind == "" {
+			c.Action = focusAct(25, "Bank more free time")
+		}
+	case next != nil:
+		deficit := next.Need - focus
+		left := int((next.Ts - nowMs()) / 60000)
+		when := hourLabel(time.UnixMilli(next.Ts).In(u.loc).Hour())
+		if deficit <= 0 {
+			c.Mood = "ahead"
+			c.Headline = fmt.Sprintf("Ahead of pace. Next checkpoint at %s.", when)
+			c.Detail = fmt.Sprintf("%d of %d minutes done. Bank another session while it's easy.", focus, goal)
+			c.Action = focusAct(sizeFor(max(25, min(60, goal-focus))), "Get further ahead")
+			break
+		}
+		m := sizeFor(deficit)
+		if c.WeekScore >= 0 && c.WeekScore < 45 && now.Hour() < 14 {
+			m = max(m, 120) // a bad week gets a real block, not another 25 minutes
+		}
+		if c.WeekScore >= 0 && c.WeekScore < 25 && now.Hour() < 12 {
+			m = max(m, 180)
+		}
+		if c.Distracting > 2*3600 {
+			m = max(m, 60)
+		}
+		if left <= deficit+10 {
+			c.Mood = "behind"
+			c.Headline = fmt.Sprintf("Start now: %d minutes needed by %s.", deficit, when)
+		} else {
+			c.Mood = "onTrack"
+			c.Headline = fmt.Sprintf("Next checkpoint at %s: %d minutes to go.", when, deficit)
+		}
+		c.Detail = fmt.Sprintf("%d of %d minutes done.%s", focus, next.Need, weekNote)
+		if c.Distracting > 2*3600 {
+			c.Detail += fmt.Sprintf(" %dh %dm on distractions today already.", c.Distracting/3600, c.Distracting%3600/60)
+		}
+		if c.Lockdown {
+			c.Detail += " Miss it and distractions lock until you make it up."
+		}
+		c.Action = focusAct(m, fmt.Sprintf("Start %s", sizeLabel(m)))
+	default:
+		rem := goal - focus
+		c.Mood = "behind"
+		c.Headline = fmt.Sprintf("%d minutes left on today's goal.", rem)
+		c.Detail = "The last checkpoint has passed. Close the day out before midnight." + weekNote
+		c.Action = focusAct(sizeFor(rem), fmt.Sprintf("Start %s", sizeLabel(sizeFor(rem))))
+	}
+	if !set && c.Mood != "locked" && c.Mood != "focusing" {
+		c.Detail += " Set a daily focus goal in Limits and the coach holds you to it."
+	}
+	return c
+}
+
+func sizeLabel(m int) string {
+	if m >= 60 && m%60 == 0 {
+		return fmt.Sprintf("%dh", m/60)
+	}
+	if m > 60 {
+		return fmt.Sprintf("%dh %dm", m/60, m%60)
+	}
+	return fmt.Sprintf("%d min", m)
+}

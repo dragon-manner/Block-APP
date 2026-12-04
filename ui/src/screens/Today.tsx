@@ -2,28 +2,17 @@ import { useEffect, useState } from 'preact/hooks';
 import { act, api, serverNow, state } from '../api';
 import { haptic } from '../bridge';
 import { go } from '../nav';
-import { Button, Count, Empty, Icon, Meter, Panel, Ring, useNow } from '../components/ui';
+import { Button, Count, Empty, Meter, Panel, Ring, useNow } from '../components/ui';
 import { Tree } from '../components/Tree';
-import { Forest, tierOf } from '../components/Forest';
-import { skyFor, type Weather } from '../components/Scene';
-import { clock, cls, currentPhase, dur, plural, quietActive, reelTotal, swatch, targetInfo, when } from '../lib';
+import { Forest, forestWeather, tierOf } from '../components/Forest';
+import { skyFor } from '../components/Scene';
+import { Stat } from '../components/charts';
+import { CoachCard } from '../components/Coach';
+import { clock, cls, currentPhase, dur, plural, quietActive, reelTotal, swatch, targetInfo } from '../lib';
 import type { SessionRow } from '../types';
 import { TaskRow } from './Tasks';
 import { BreakCard } from './Rewards';
 import { QuestRow, weekOf, weekSeed } from './Grove';
-
-function greeting(h = new Date().getHours()) {
-  return h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-}
-
-/** Today's weather over your week's forest: it tells you at a glance how the day is going. */
-function todaysWeather(lockdown: boolean, reelsOut: boolean, focusMin: number, goal: number): { w: Weather; mood: string; rainbow: boolean } {
-  if (lockdown) return { w: 'storm', mood: 'Storm: lockdown until a 25-minute session clears it.', rainbow: false };
-  if (reelsOut) return { w: 'rain', mood: 'Rain: the reel limit is used up until midnight.', rainbow: false };
-  if (goal > 0 && focusMin >= goal) return { w: 'clear', mood: 'Focus goal done. Enjoy the rainbow.', rainbow: true };
-  if (focusMin > 0) return { w: 'clear', mood: goal > 0 ? `${focusMin} focused minutes so far, ${goal - focusMin} to the goal.` : `${focusMin} focused minutes so far.`, rainbow: false };
-  return { w: 'cloudy', mood: 'Overcast. Plant a tree to clear the sky.', rainbow: false };
-}
 
 export function Today() {
   const s = state.value!;
@@ -39,53 +28,47 @@ export function Today() {
   const wk = weekOf(Date.now());
   const mine = week.filter((x) => weekOf(x.started) === wk);
   const grown = mine.filter((x) => x.status === 'completed').length;
+  const withered = mine.length - grown;
   const total = reelTotal(e);
   const limit = e.reels.limit;
   const left = limit === null ? null : Math.max(0, limit - total);
   const goal = s.rules.dailyFocusGoal;
-  const wx = todaysWeather(e.lockdown.active, left === 0, s.today.focusMin, goal);
+  const c = s.coach;
   const wide = innerWidth >= 760;
 
   return (
     <div class="page today">
-      <section class="hero">
-        <Forest
-          sessions={mine} seed={weekSeed(wk)} sky={skyFor(new Date(now))} weather={wx.w} rainbow={wx.rainbow}
-          width={wide ? 760 : 420} height={wide ? 250 : 290} onPick={() => go('grove')}
-          label={`This week's forest: ${grown} trees. ${wx.mood}`}
-        />
-        <div class="hero-text">
-          <span class="eyebrow">{new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</span>
-          <h1>{greeting()}</h1>
-          <p class="hero-mood">{wx.mood}</p>
+      <header class="today-head">
+        <div>
+          <span class="eyebrow">{new Date(now).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</span>
+          <h1>Today</h1>
         </div>
-        <div class="hero-stats">
-          <button onClick={() => go('rewards')}><Icon name="coffee" size={15} /><b><Count value={s.wallet.breaks} /></b> min free</button>
-          <button onClick={() => go('rewards')}><Icon name="coin" size={15} /><b><Count value={s.wallet.coins} /></b></button>
-          <button onClick={() => go('rewards')}><Icon name="flame" size={15} /><b>{s.wallet.streak}</b> day streak</button>
-          <button onClick={() => go('insights')}><Icon name="clock" size={15} /><b>{dur(s.today.seconds)}</b> today</button>
-          <button onClick={() => go('grove')}><Icon name="grove" size={15} /><b>{grown}</b> {tierOf(grown).name.toLowerCase()}</button>
-        </div>
-      </section>
+        <span class="muted small">{s.devices.filter((d) => d.online).length} of {s.devices.length} devices online</span>
+      </header>
 
-      {e.lockdown.active && (
-        <Panel tone="ember" class="consequence">
-          <div class="consequence-row">
-            <Icon name="lock" size={26} />
-            <div>
-              <h3>Lockdown: {plural(e.lockdown.tasks.length, 'debt')}</h3>
-              <p>Distracting apps and sites are locked on every device until you clear <b>{e.lockdown.tasks[0]}</b>{e.lockdown.tasks.length > 1 ? ' and the rest' : ''}. Each 25-minute focus session works one off.</p>
-            </div>
-          </div>
-          <div class="row gap">
-            <Button kind="ember" icon="focus" onClick={() => go('focus')}>Work it off</Button>
-            <Button kind="ghost" onClick={() => go('tasks')}>See tasks</Button>
-          </div>
-        </Panel>
-      )}
+      <CoachCard />
+
+      <div class="kpis" style={{ '--n': 5 } as any}>
+        <Stat label="Focus" sub={goal ? `${Math.max(0, goal - c.focus)} min to the goal` : 'no goal set'}><Count value={c.focus} /><small> / {goal || '–'} min</small></Stat>
+        <Stat label="Screen time" sub="every device"><Count value={s.today.seconds} format={(v) => dur(v)} /></Stat>
+        <Stat label="Distracting" sub={`${s.today.seconds ? Math.round((c.distracting / s.today.seconds) * 100) : 0}% of screen time`}><Count value={c.distracting} format={(v) => dur(v)} /></Stat>
+        <Stat label="Reels" sub={limit === null ? 'no limit' : left === 0 ? 'limit reached' : `${left} left`}><Count value={total} /><small>{limit !== null ? ` / ${limit}` : ''}</small></Stat>
+        <Stat label="Free time" sub={`${Math.max(0, s.wallet.breakDaily - s.wallet.breakToday)} min usable today`}><Count value={s.wallet.breaks} /><small> min</small></Stat>
+      </div>
 
       <div class="today-grid">
         <FocusCard now={sn} />
+        <Panel class="week-scene">
+          <Forest
+            sessions={mine} seed={weekSeed(wk)} sky={skyFor(new Date(now))} weather={forestWeather(grown, withered)}
+            width={wide ? 460 : 420} height={wide ? 230 : 240} onPick={() => go('grove')}
+            label={`This week's forest: ${grown} trees${withered ? `, ${withered} withered` : ''}.`}
+          />
+          <div class="week-scene-foot">
+            <span><b>{plural(grown, 'tree')}</b> this week{withered ? <span class="muted"> · {withered} withered</span> : ''}</span>
+            <button class="link small" onClick={() => go('grove')}>{tierOf(grown).name}</button>
+          </div>
+        </Panel>
         <ReelsCard total={total} limit={limit} left={left} now={now} />
         <BreakCard compact />
         <UpNext />
@@ -94,7 +77,7 @@ export function Today() {
       </div>
 
       {s.pending && (
-        <p class="muted small center">Looser limits you asked for start {when(new Date(s.pendingFrom + 'T00:00').getTime()).replace(' 12:00 AM', '')}.</p>
+        <p class="muted small center">A looser rule you saved applies as soon as the current focus round or lockdown ends.</p>
       )}
     </div>
   );
@@ -129,7 +112,7 @@ function FocusCard({ now }: { now: number }) {
   return (
     <Panel class="focus-card" title="Plant a tree" action={<button class="link small" onClick={() => go('focus')}>More options</button>}>
       <div class="row gap">
-        <Tree class="pop" seed={777 + done} minutes={60} growth={Math.max(0.35, Math.min(1, goal ? done / goal : 1))} size={86} />
+        <Tree class="pop" seed={777 + done} minutes={60} growth={Math.max(0.6, Math.min(1, goal ? done / goal : 1))} size={86} />
         <div class="grow">
           <strong class="figure"><Count value={done} /><small> / {goal || '–'} min</small></strong>
           <span class="muted small">{goal ? (done >= goal ? 'Goal done today' : `${goal - done} min to today's goal`) : 'focused today'}</span>

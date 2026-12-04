@@ -74,23 +74,39 @@ function spots(n: number, seed: number, CX: number, CY: number, RX: number) {
   return pts;
 }
 
-export function Forest({ sessions, seed, onPick, compact, label, sky = 'day', weather, width = 400, height = 230, rainbow }: {
-  sessions: SessionRow[]; seed: number; onPick?: (s: SessionRow) => void; compact?: boolean; label?: string; sky?: Sky; weather?: Weather;
+/** A withered session: a low stump, not a bare tree. Full-height grey trees made a week of
+ *  give-ups look like a fuller grove than the trees actually grown. Same 100x100 box as a tree. */
+function Stump() {
+  return (
+    <g>
+      <ellipse cx="50" cy="92" rx="13" ry="3" fill="#000" opacity=".25" />
+      <path d="M41 92 L42.5 79 L45 81 L47 77 L50 80.5 L53 76.5 L55.5 80 L58 78 L59 92 Z" fill="#6B6660" />
+      <path d="M44 92 L45 82 M50 92 L50.5 81 M55 92 L55.6 82" stroke="#57524C" stroke-width=".8" />
+      <path d="M41 92 q-5 0 -8 1.5 M59 92 q5 0 8 1.5" stroke="#6B6660" stroke-width="2" stroke-linecap="round" fill="none" />
+      <path d="M53 77.5 l4 -7 m-1.2 2.4 l3 -1" stroke="#6B6660" stroke-width="1.3" stroke-linecap="round" fill="none" />
+    </g>
+  );
+}
+
+export function Forest({ sessions, seed, onPick, compact, animate, label, sky = 'day', weather, width = 400, height = 230, rainbow }: {
+  sessions: SessionRow[]; seed: number; onPick?: (s: SessionRow) => void; compact?: boolean; animate?: boolean; label?: string; sky?: Sky; weather?: Weather;
   width?: number; height?: number; rainbow?: boolean;
 }) {
+  const alive = !compact || animate;
   const W = width, H = height, CX = W / 2, CY = H - 54, RX = W / 2 - 14;
   const list = [...sessions].sort((a, b) => a.started - b.started);
   const grown = list.filter((x) => x.status === 'completed').length;
   const wx = weather ?? forestWeather(grown, list.length - grown);
   const pts = spots(list.length, seed, CX, CY, RX);
   // Wide scenes (the Today hero) spread the island, so trees scale up with it.
-  const base = (list.length > 36 ? 54 : list.length > 18 ? 64 : 76) * Math.min(1.35, Math.max(1, W / 520));
+  const base = (list.length > 36 ? 58 : list.length > 18 ? 70 : list.length > 10 ? 82 : 92) * Math.min(1.35, Math.max(1, W / 520));
   const placed = list
     .map((s, i) => {
       const p = pts[i];
       const depth = 0.72 + 0.42 * ((p.y - (CY - RY)) / (2 * RY));
-      const size = base * depth * (0.78 + 0.32 * Math.min(1, s.minutes / 90));
-      return { s, i, x: p.x, y: p.y, size };
+      const dead = s.status !== 'completed';
+      const size = base * depth * (dead ? 0.62 : 0.78 + 0.32 * Math.min(1, s.minutes / 90));
+      return { s, i, x: p.x, y: p.y, size, dead };
     })
     .sort((a, b) => a.y - b.y);
   const r = rng(seed ^ 0x5bd1e995);
@@ -115,16 +131,23 @@ export function Forest({ sessions, seed, onPick, compact, label, sky = 'day', we
         <path key={i} d={`M${t.x - 2} ${t.y} l 1 -4 M${t.x} ${t.y} l 0 -5 M${t.x + 2} ${t.y} l -1 -4`} stroke={g3} stroke-width="1.1" stroke-linecap="round" />
       ))}
       {flowers.map((f, i) => <circle key={'f' + i} cx={f.x} cy={f.y} r="1.6" fill={f.c} />)}
-      {placed.map(({ s, i, x, y, size }) => (
+      {placed.map(({ s, i, x, y, size, dead }) => (
         <g key={s.id} class="forest-tree" style={{ animationDelay: `${Math.min(1.2, i * 0.045)}s` }} onClick={() => onPick?.(s)}>
-          <title>{s.label || (s.status === 'abandoned' ? 'Withered' : `${s.minutes} min`)}</title>
+          <title>{s.label || (dead ? 'Withered' : `${s.minutes} min`)}</title>
           <g transform={`translate(${x - size / 2} ${y - size * 0.92}) scale(${size / 100})`}>
-            <g class={s.status === 'completed' && !compact ? 'sway' : undefined} style={{ animationDelay: `${-(s.id % 7)}s`, animationDuration: `${4 + (s.id % 4)}s` }}>
-              <TreeShape seed={s.seed} species={s.species} minutes={s.minutes} withered={s.status === 'abandoned'} />
-            </g>
+            {dead ? <Stump /> : (
+              // Each tree on its own clock and tempo, so the grove moves like wind, not in step.
+              <g class={alive ? 'sway' : undefined} style={{ animationDelay: `${-((s.id * 1.7) % 9)}s`, animationDuration: `${6.5 + (s.id % 5) * 0.9}s` }}>
+                <TreeShape seed={s.seed} species={s.species} minutes={s.minutes} />
+              </g>
+            )}
           </g>
         </g>
       ))}
+      {alive && grown >= 2 && Array.from({ length: Math.min(compact ? 3 : 6, Math.ceil(grown / 3)) }, (_, k) => {
+        const t = placed.filter((p) => !p.dead)[(k * 5) % Math.max(1, grown)];
+        return t ? <ellipse key={'lf' + k} class="leaf-fall" cx={t.x} cy={t.y - t.size * 0.62} rx="1.6" ry="1" fill={['#E9C25B', '#C9853A', '#8DBF5A'][k % 3]} style={{ '--d': `${10 + (k % 4) * 3}s`, '--delay': `${k * 2.3}s` } as any} /> : null;
+      })}
       {!compact && grown >= 3 && <Rabbit x={CX - 120} y={CY + 22} s={0.9} />}
       {!compact && grown >= 8 && <Rabbit x={CX + 40} y={CY + 28} s={0.8} delay={-2} />}
       {!compact && grown >= 12 && <Deer x={CX - 60} y={CY + 30} s={1.1} />}

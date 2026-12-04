@@ -4,6 +4,7 @@ import { haptic } from '../bridge';
 import { go } from '../nav';
 import { Button, Chips, Empty, Field, Icon, PageHead, Panel, Ring, Sheet, Stepper, useNow } from '../components/ui';
 import { clock, cls, plural, when } from '../lib';
+import { CoachHint } from '../components/Coach';
 import type { Task } from '../types';
 
 function at(daysAhead: number, h: number, m = 0) {
@@ -33,7 +34,7 @@ function toLocalInput(ms: number) {
 export function TaskRow({ t, compact }: { t: Task; compact?: boolean }) {
   const overdue = t.status === 'open' && t.due > 0 && t.due < Date.now();
   const debt = t.penalized && !t.debtCleared && t.status === 'open';
-  const goal = t.kind === 'goal';
+  const goal = t.kind === 'goal' || t.kind === 'coach';
   const [burst, setBurst] = useState(0);
   const toggle = async () => {
     haptic(t.status === 'open' ? 'success' : 'tap');
@@ -57,7 +58,7 @@ export function TaskRow({ t, compact }: { t: Task; compact?: boolean }) {
       <div class="grow">
         <div class="task-title">{t.title}</div>
         <div class="task-meta">
-          {goal ? <span class={t.status === 'open' ? 'bad' : ''}>Missed focus goal · clears with 25 focused minutes</span> : t.due > 0 && <span class={overdue ? 'bad' : ''}>{overdue ? 'Overdue · ' : ''}{when(t.due)}</span>}
+          {goal ? <span class={t.status === 'open' ? 'bad' : ''}>{t.kind === 'coach' ? 'Missed a checkpoint' : 'Missed focus goal'} · clears with 25 focused minutes</span> : t.due > 0 && <span class={overdue ? 'bad' : ''}>{overdue ? 'Overdue · ' : ''}{when(t.due)}</span>}
           {!compact && !goal && <span>{plural(t.est, 'pomodoro')}</span>}
           {t.focusMin > 0 && <span>{t.focusMin}m focused</span>}
           {debt && <span class="tag bad"><Icon name="lock" size={12} /> lockdown</span>}
@@ -102,9 +103,9 @@ export function Tasks() {
       <Panel title={`${title} · ${list.length}`} tone={tone as any}>
         <div class="task-list">
           {list.map((t) => (
-            <div key={t.id} class="task-wrap" onDblClick={() => t.kind !== 'goal' && setEditing(t)}>
+            <div key={t.id} class="task-wrap" onDblClick={() => t.kind === '' && setEditing(t)}>
               <TaskRow t={t} />
-              {t.status === 'open' && t.kind !== 'goal' && <button class="icon-btn subtle" onClick={() => setEditing(t)} aria-label="Edit"><Icon name="edit" size={16} /></button>}
+              {t.status === 'open' && t.kind === '' && <button class="icon-btn subtle" onClick={() => setEditing(t)} aria-label="Edit"><Icon name="edit" size={16} /></button>}
             </div>
           ))}
         </div>
@@ -114,16 +115,17 @@ export function Tasks() {
   return (
     <div class="page">
       <PageHead title="Tasks" sub="Deadlines with teeth. Finish on time for coins; miss one and it costs you." right={<Button icon="plus" onClick={() => setAdding(true)}>Add task</Button>} />
-      <section class="task-hero">
-        <Ring value={doneToday} max={Math.max(1, target)} size={104} stroke={10} color="var(--accent)">
+      <CoachHint />
+      <section class="panel task-hero">
+        <Ring value={doneToday} max={Math.max(1, target)} size={innerWidth < 520 ? 84 : 100} stroke={9} color="var(--lime)">
           <strong class="figure">{doneToday}<small>/{target}</small></strong>
         </Ring>
         <div class="grow">
           <span class="eyebrow">Today</span>
           <h2>{line}</h2>
           <div class="task-hero-meta">
-            {nextDue && <span><Icon name="clock" size={14} /> Next due in <b>{clock(nextDue.due - now)}</b>: {nextDue.title}</span>}
-            <span><Icon name="coin" size={14} /> On time pays <b>20 + 5/pomo</b> and <b>5 min</b> of free time per pomo</span>
+            {nextDue && <span><Icon name="clock" size={14} /><span>Next due in <b>{clock(nextDue.due - now)}</b>: {nextDue.title}</span></span>}
+            <span><Icon name="coin" size={14} /><span>On time pays <b>20 + 5/pomo</b> coins and <b>5 min</b> of free time per pomo</span></span>
           </div>
         </div>
       </section>
@@ -142,6 +144,7 @@ export function Tasks() {
           {p.escalate && <li><b>Repeat offences:</b> every overdue task, give-up or missed goal in the last 7 days raises the next penalty: ×2, then ×3.{s.wallet.offences > 1 && <span class="bad"> The next one is ×{s.wallet.offences}.</span>}</li>}
           {p.lockdown && <li><b>Lockdown:</b> while a task is overdue, distracting apps and sites are locked on every device. Finish it, or do 25 focused minutes to work it off.</li>}
           {s.rules.dailyFocusGoal > 0 && <li><b>Missed focus goal:</b> −{p.missedGoalCoins} coins and −{plural(p.missedGoalReels, 'reel')} the next day{p.goalLockdown ? ', and a lockdown until you make it up with a 25-minute session' : ''}. The day can't count as clean.</li>}
+          {s.rules.dailyFocusGoal > 0 && <li><b>Coach checkpoints:</b> 30% of the focus goal by noon, 65% by 4 PM, 90% by 8 PM. Each one met pays 10 coins and 5 minutes of free time{p.coachLockdown ? '; each one missed locks distractions until a 25-minute session makes it up' : ''}.</li>}
           <li><b>Moving a deadline later</b> costs 10 coins (free for 10 minutes after you add it). An overdue task can't be moved or deleted.</li>
         </ul>
         <button class="link small" onClick={() => go('limits')}>Change consequences</button>

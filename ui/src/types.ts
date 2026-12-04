@@ -5,6 +5,7 @@ export type Quiet = { enabled: boolean; from: string; to: string; blockReels: bo
 export type Penalties = {
   overdueReels: number; overdueCoins: number; lockdown: boolean; giveUpCoins: number; giveUpReels: number;
   missedGoalCoins: number; missedGoalReels: number; goalLockdown: boolean; escalate: boolean; breaksLost: number;
+  coachLockdown: boolean;
 };
 export type Taper = { enabled: boolean; goal: number; weeklyDrop: number; started: string };
 export type Rules = {
@@ -41,12 +42,14 @@ export type UsageRow = { target: string; name: string; seconds: number; opens: n
 export type DaySummary = {
   date: string; seconds: number; byDevice: Record<string, number>; reels: number; pickups: number;
   focusMin: number; apps: UsageRow[]; hours: Record<string, number[]>; reelLimit: number | null; result: string;
+  /** Seconds per app, /history only (server DaySummary.Targets). */
+  targets?: Record<string, number>;
 };
 
 export type Task = {
   id: number; title: string; notes: string; due: number; est: number; focusMin: number;
   status: 'open' | 'done'; created: number; doneAt: number; penalized: boolean; debtCleared: boolean;
-  kind: '' | 'goal';
+  kind: '' | 'goal' | 'coach';
 };
 
 export type Wallet = {
@@ -56,6 +59,17 @@ export type Wallet = {
 export type Quest = { id: string; kind: 'daily' | 'weekly'; title: string; progress: number; goal: number; coins: number; breaks: number; claimed: boolean };
 export type Species = { id: string; name: string; minMin: number; level: number; price: number; owned: boolean };
 export type ShopItem = { id: string; name: string; desc: string; price: number; left: number; disabled: string; kind: 'seed' | 'protect' | 'extra' };
+export type Achievement = {
+  id: string; group: string; title: string; desc: string; tier: 1 | 2 | 3 | 4 | 5; goal: number; progress: number;
+  coins: number; xp: number; breaks: number; unlocked: number;
+};
+export type Checkpoint = { at: string; ts: number; need: number; have: number; status: 'upcoming' | 'next' | 'met' | 'missed' };
+export type Coach = {
+  score: number; weekScore: number; days: { date: string; score: number; focus: number; distracting: number }[];
+  mood: 'locked' | 'focusing' | 'behind' | 'onTrack' | 'ahead' | 'done' | 'rest';
+  headline: string; detail: string; action: { kind: 'focus' | 'break' | 'task' | 'none'; minutes: number; taskId: number; label: string };
+  checkpoints: Checkpoint[]; goal: number; goalSet: boolean; focus: number; distracting: number; lockdown: boolean;
+};
 export type Device = { id: number; name: string; platform: string; lastSeen: number; status: any; online: boolean };
 
 export type State = {
@@ -73,6 +87,8 @@ export type State = {
   species: Species[];
   focusSpecies: string;
   devices: Device[];
+  achievements: Achievement[];
+  coach: Coach;
   stats: { sessions: number; focusMinutes: number; tasksDone: number; withered: number; focusGoal: number };
 };
 

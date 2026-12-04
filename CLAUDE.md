@@ -20,10 +20,14 @@ Single-user personal tool: no test suite. Verification is manual (see "Verifying
   WebSocket push (`coder/websocket`), HTTPS via `autocert`. Runs on a 1GB VPS; keep it lean.
   `embed/` holds copies of the built UI and catalog (`make sync`).
 - `ui/` — the one UI (Preact + TS + Vite), used by the web dashboard, the desktop app and the
-  Android WebView. Platform differences go through `src/bridge.ts` only. Look: deep ink-blue
-  surfaces, a hue per page (`main[data-route]` → `--accent`), the validated dataviz palette for
-  categories (`lib.ts` `catInk`, fixed slot per category) and soft tints for devices. Charts are
-  hand-drawn in `components/charts.tsx` (no chart library). Illustrations live in
+  Android WebView. Platform differences go through `src/bridge.ts` only. Look: warm
+  graphite surfaces, warm white text, hairline borders, small radii and one accent (`--lime`, kept
+  as the variable name; default Marigold, earned themes swap it), the validated dataviz palette
+  for categories (`lib.ts` `catInk`, fixed slot per category; System and Other are greys) and soft
+  tints for devices. Never use `vh`: the Android WebView measures `100vh` as 0 (the More sheet
+  collapsed to its padding); heights come from `--app-h`, set from `innerHeight` in `main.tsx`.
+  Charts are hand-drawn in `components/charts.tsx` (no chart library), sized to their container's
+  real width (`useWidth`) so phones never scroll sideways. Illustrations live in
   `components/Scene.tsx` (sky by time of day, weather, clouds, birds, canvas particles,
   critters), `Forest.tsx` and `Tree.tsx` (19 species; `live` mode draws a session's tree in
   branch by branch). Every looping animation must sit inside an aria-hidden SVG or a canvas: a
@@ -38,6 +42,10 @@ Single-user personal tool: no test suite. Verification is manual (see "Verifying
   compile/targetSdk 34). Package `com.blockapp.android` is kept so it installs over 1.x.
 - `shared/catalog.json` — targets: which Android packages, domains and desktop app ids are the
   same thing ("youtube"), plus categories. Copied into server, desktop, Android, extension.
+  Every client takes the **first** target whose domain suffix or window-class segment matches, so
+  order matters: `music` sits before `youtube` (music.youtube.com) and `search`, which owns bare
+  `google.com`, comes last. Browsing and System are neutral categories; the UI's guesses for ids
+  the catalog doesn't know (`lib.ts` `targetInfo`) may only land in neutral categories.
 - `deploy/` — systemd unit + `deploy.sh` for the VPS.
 
 Android package layout under `android/app/src/main/java/com/blockapp/android/`:
@@ -105,11 +113,15 @@ clients refetch `/api/enforce`; a lost or reordered message can't leave stale ru
 The verdict logic exists three times and must stay in lockstep: `desktop/src-tauri/src/model.rs`,
 `android/.../sync/Policy.kt`, and the explanation in `ui/src/lib.ts`.
 
-**Rules only tighten today** (`server/rules.go` `tighten`): a change applies at once only as far
-as it is stricter; anything looser goes to `pending` and replaces the rules at the next day
-boundary. Removing a limit, raising one, shrinking quiet hours, lowering a penalty, turning
-lockdown or a taper off, or moving a target out of a distracting category are all loosenings.
-`PUT /api/rules` decodes onto tomorrow's rules so partial updates don't zero fields.
+**Rules apply at once, except during a hard lock** (`server/api.go` `putRules`). The user asked
+for changes to apply the same day, so a saved rule set replaces the rules immediately. While a
+hard lock holds (`hardLocked`: a strict focus round's work phase, or a lockdown), only what is
+stricter applies (`server/rules.go` `tighten`); the looser rest goes to `pending` and `rollover`
+applies it the moment the lock has ended. Removing a limit, raising one, shrinking quiet hours,
+lowering a penalty, turning lockdown, coach lockdown or a taper off, or moving a target out of a
+distracting category are all loosenings. `PUT /api/rules` decodes onto a deep copy (JSON round
+trip) of the current or pending rules, so partial updates don't zero fields; a shallow copy shared
+`reelLimit`'s pointer with the live rules and let a raised limit through mid-lockdown.
 
 **Consequences and rewards** live in `server/enforce.go` and `api.go`, serialised by
 `Server.mu`. Overdue tasks are penalised once (`penalized`), and with `penalties.lockdown` the
@@ -129,13 +141,26 @@ Tree species live in `sessions.species`, picked at focus start (`pickSpecies`) f
 level or a `shop:seed:<id>` purchase unlocked; it is display-only and stays out of `Enforce`
 (`state.focusSpecies`). The drawings are in `ui/src/components/Tree.tsx`; `''` = legacy seed map.
 
+**The coach** (`server/coach.go`) scores each day (half focus against the goal, a quarter time on
+distracting categories, reels, deadlines kept) and sets three checkpoints: 30% of the focus goal
+by noon, 65% by 4 PM, 90% by 8 PM. `settleCheckpoints` (freshUser, so the ticker settles them)
+pays a met one (`coach-ok`: coins + 5 break minutes) and, with `penalties.coachLockdown`, turns a
+missed one into a debt task (`tasks.kind='coach'`) that locks distracting categories like a goal
+debt. A checkpoint is only settled within 30 minutes of passing and only on a day a device has
+reported. `state.coach` also carries the directive the UI shows (`components/Coach.tsx`): a
+session length sized to the deficit, longer after a bad week, a task, or an earned break.
+
+**Achievements** (`server/achievements.go`) unlock on their own in `freshUser`, paid once each
+through an `ach:<id>` ledger row (coins, XP, break minutes by tier). IDs are ledger keys: never
+rename one. The UI toasts unlocks newer than the device's `achSeen` pref (`main.tsx`).
+
 **Penalties escalate.** `offenceMult` multiplies coins and reels by 1 + offences in the last 7
 days (overdue, gave-up, missed-goal; max ×3) when `penalties.escalate`. Every offence also
 forfeits `breaksLost` banked minutes. Settling a day under `dailyFocusGoal` makes it not clean,
 charges `missedGoal*` (reels land on the next day), and with `goalLockdown` inserts a debt task
 (`tasks.kind='goal'`, penalized from birth) that locks distracting categories until a 25-minute
 session clears it (`clearDebt` also closes it). A goal debt can't be ticked done, moved or
-deleted. With a goal penalty in force, lowering the goal is a loosening and waits for tomorrow.
+deleted (a coach debt neither). With a goal penalty in force, lowering the goal is a loosening.
 
 **Android: Policy is the source of truth for enforcement.** `KeelSync` (owned by
 `BlockApplication`) reports usage every 30s, pushes reel totals within ~400ms, listens on the
@@ -350,8 +375,9 @@ de-duplicated per day; a reel opened over the limit is walled, not counted.
    Device Admin active.
 2. **Never make Tier 1 unconditional** or arm it before Device Admin is active (setup breaks).
 3. **Never block a package in `ProtectedPackages`**, a launcher or this app.
-4. **Rules only tighten today.** Every new rule field needs a case in `tighten`, or it becomes an
-   in-app off switch. Same for anything sold in the shop.
+4. **Nothing loosens during a hard lock.** Every new rule field needs a case in `tighten`, or it
+   becomes an off switch for a running focus round or lockdown. Nothing sold in the shop may
+   loosen a limit at all.
 5. **Keep Tier 1's class-name hints narrow** (substring matches; see Code conventions).
 6. **Don't remove the 300ms foreground-service debounce** (ForegroundServiceDidNotStartInTime).
 7. **A Room schema change needs a version bump and a migration.** `AppDatabase` is `version = 5`,
@@ -502,7 +528,8 @@ via `run-as` to sign in):
 - Start a strict focus round from the desktop or web: within ~2s a distracting app on the phone
   bounces with a countdown, and the wall closes itself when the round ends.
 - Reel limit N: count reels on the phone, then in a browser; the N+1th reel anywhere is walled.
-- Raise a limit: today keeps the old one, the UI says the looser one starts tomorrow.
+- Raise a limit: it applies at once. During a lockdown it waits, the UI says so, and it applies
+  by itself when the lockdown is worked off.
 - Let a task go overdue with lockdown on: distracting apps lock on every device; a 25-minute
   focus clears it; Remove protection refuses meanwhile and works after.
 - Force-stop / reboot mid-focus with the network off: enforcement resumes from stored policy.

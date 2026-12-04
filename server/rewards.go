@@ -295,6 +295,6 @@ func (s *Server) missedGoal(u *User, date string, focus int) {
 // closes; an overdue task stays open, since the work itself is still owed.
 func (s *Server) clearDebt(id int64) {
 	_, _ = s.db.Exec(`UPDATE tasks SET debt_cleared=1,
-		status=CASE WHEN kind='goal' THEN 'done' ELSE status END,
-		done_at=CASE WHEN kind='goal' THEN ? ELSE done_at END WHERE id=?`, nowMs(), id)
+		status=CASE WHEN kind IN ('goal','coach') THEN 'done' ELSE status END,
+		done_at=CASE WHEN kind IN ('goal','coach') THEN ? ELSE done_at END WHERE id=?`, nowMs(), id)
 }

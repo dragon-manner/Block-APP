@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { act, api, deviceNames, refresh, say, serverNow, state } from '../api';
 import { haptic } from '../bridge';
 import { go } from '../nav';
-import { Button, Chips, HoldButton, Icon, PageHead, Panel, Stepper, Toggle, useNow } from '../components/ui';
+import { Button, Chips, HoldButton, Icon, PageHead, Panel, Seg, Stepper, Toggle, useNow } from '../components/ui';
+import { CoachHint } from '../components/Coach';
 import { Tree, TreeShape, speciesName } from '../components/Tree';
 import { Scene, skyFor } from '../components/Scene';
 import { categoryName, clock, cls, currentPhase, distractingCategories, plural } from '../lib';
@@ -151,17 +152,26 @@ function Setup() {
     <div class="grid-2 focus-setup">
       <Panel>
         <div class="setup-preview">
-          <Tree key={species} class="pop" seed={(minutes * 7919 + cycles * 104729 + work) % 2147483647} species={species || undefined} minutes={workMin} growth={species ? 0.75 : 0.3} size={120} />
+          <Tree key={species} class="pop" seed={(minutes * 7919 + cycles * 104729 + work) % 2147483647} species={species || undefined} minutes={workMin} growth={species ? 0.75 : 0.6} size={innerWidth < 520 ? 92 : 120} />
           <div>
             <span class="eyebrow">{mode === 'focus' ? 'One deep session' : `${cycles} rounds of ${work}`}</span>
-            <div class="big-figure">{total >= 60 ? `${Math.floor(total / 60)}h ${total % 60 ? `${total % 60}m` : ''}` : `${total}m`}</div>
+            <div class="big-figure">{total >= 60 ? `${Math.floor(total / 60)}h${total % 60 ? ` ${total % 60}m` : ''}` : `${total}m`}</div>
             <span class="muted small">Worth {workMin} coins and {Math.floor(workMin / 5)} min of free time</span>
           </div>
         </div>
-        <Chips options={[{ value: 'focus', label: 'Deep focus' }, { value: 'pomodoro', label: 'Pomodoro' }]} value={mode} onChange={setMode} />
+        <CoachHint onUse={(m) => { setMode('focus'); setMinutes(m); }} />
+        <Seg full options={[{ value: 'focus', label: 'Deep focus' }, { value: 'pomodoro', label: 'Pomodoro' }]} value={mode} onChange={setMode} />
         {mode === 'focus' ? (
           <div class="mt">
-            <Chips options={[15, 25, 45, 60, 90, 120].map((m) => ({ value: m, label: m >= 60 ? `${m / 60}h` : `${m}m` }))} value={minutes} onChange={setMinutes} />
+            {/* A fixed grid, 6 across or 3 by 2: as wrapping chips the 2h option fell onto a
+                line of its own on phones. */}
+            <div class="choice-grid" role="radiogroup" aria-label="Length">
+              {[15, 25, 45, 60, 90, 120].map((m) => (
+                <button key={m} role="radio" aria-checked={minutes === m} class={cls(minutes === m && 'on')} onClick={() => { haptic('tick'); setMinutes(m); }}>
+                  {m >= 60 ? `${m / 60}h` : `${m}m`}
+                </button>
+              ))}
+            </div>
             <div class="row between mt"><span class="muted">Custom</span><Stepper value={minutes} onChange={setMinutes} min={5} max={240} step={5} suffix="min" /></div>
           </div>
         ) : (
