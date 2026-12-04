@@ -1,6 +1,6 @@
 import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { haptic } from '../bridge';
+import { haptic, pageHidden } from '../bridge';
 import { cls } from '../lib';
 
 // ---- Icons (stroke, 24 grid) ---------------------------------------------------------------
@@ -428,8 +428,8 @@ export function HatchDefs() {
 export function useNow(ms = 1000) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    const t = setInterval(() => !document.hidden && setNow(Date.now()), ms);
-    const v = () => !document.hidden && setNow(Date.now());
+    const t = setInterval(() => !pageHidden() && setNow(Date.now()), ms);
+    const v = () => !pageHidden() && setNow(Date.now());
     document.addEventListener('visibilitychange', v);
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', v); };
   }, [ms]);

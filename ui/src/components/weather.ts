@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { bridge } from '../bridge';
+import { bridge, pageHidden } from '../bridge';
 import type { Weather } from './Scene';
 
 // The weather outside, so the scenes can show it: the sky at the real sunrise and sunset, rain
@@ -69,15 +69,24 @@ function fromDevice(): Promise<Place | null> {
   });
 }
 
+/** An approximate place from the IP address. Two services, because a free one rate-limits
+ *  or goes down now and then, and on Windows the IP is usually the only position there is. */
 async function fromIp(): Promise<Place | null> {
-  try {
-    const r = await fetch('https://ipapi.co/json/');
-    const j = await r.json();
-    if (typeof j.latitude !== 'number') return null;
-    return { lat: j.latitude, lon: j.longitude, name: j.city || '' };
-  } catch {
-    return null;
+  const tries: [string, (j: any) => Place | null][] = [
+    ['https://ipapi.co/json/', (j) => (typeof j.latitude === 'number' ? { lat: j.latitude, lon: j.longitude, name: j.city || '' } : null)],
+    ['https://ipwho.is/', (j) => (j.success !== false && typeof j.latitude === 'number' ? { lat: j.latitude, lon: j.longitude, name: j.city || '' } : null)],
+  ];
+  for (const [url, read] of tries) {
+    try {
+      const ctl = new AbortController();
+      const t = setTimeout(() => ctl.abort(), 6000);
+      const r = await fetch(url, { signal: ctl.signal });
+      clearTimeout(t);
+      const p = read(await r.json());
+      if (p) return p;
+    } catch {}
   }
+  return null;
 }
 
 export async function searchPlaces(q: string): Promise<Place[]> {
@@ -108,7 +117,9 @@ export function loadLive(force = false): Promise<void> {
         }
       } catch {}
     }
-    const place = saved ?? (await fromDevice()) ?? (await fromIp());
+    // The desktop webviews rarely have a position source (and WebView2 can sit on a prompt),
+    // so computers go straight to the IP; phones and browsers ask the device first.
+    const place = saved ?? (bridge.kind === 'desktop' ? null : await fromDevice()) ?? (await fromIp());
     if (!place) return;
     const lat = place.lat.toFixed(2), lon = place.lon.toFixed(2);
     try {
@@ -156,8 +167,8 @@ async function reverseName(p: Place): Promise<string> {
 /** Kept fresh while the app is in front; nothing runs in the background. */
 export function startLiveWeather() {
   void loadLive();
-  setInterval(() => !document.hidden && void loadLive(), FRESH_MS);
-  document.addEventListener('visibilitychange', () => !document.hidden && void loadLive());
+  setInterval(() => !pageHidden() && void loadLive(), FRESH_MS);
+  document.addEventListener('visibilitychange', () => !pageHidden() && void loadLive());
 }
 
 export const WEATHER_LABEL: Record<Weather, string> = {

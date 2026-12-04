@@ -773,7 +773,8 @@ main { min-width: 0; padding: calc(30px + var(--safe-t)) 36px 64px; }
 .sprout { transition: opacity 1s ease; }
 .sprout > path { transform-box: fill-box; transform-origin: 50% 100%; animation: sway 3.2s ease-in-out infinite alternate; }
 
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+/* Keel's own motion switch (bridge.ts motionReduced), not the OS media query directly. */
+:root.reduce-motion *, :root.reduce-motion *::before, :root.reduce-motion *::after { animation: none !important; transition: none !important; }
 
 /* Page heroes wear their page's hue as a soft wash, never as a stripe. */
 .task-hero { background: linear-gradient(135deg, color-mix(in srgb, var(--hue) 15%, var(--surface)), var(--surface) 62%); }

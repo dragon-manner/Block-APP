@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 import { festivalOn, seasonOn, type FestivalId, type Season } from './season';
 import { live } from './weather';
+import { motionReduced, pageHidden } from '../bridge';
 
 // A living landscape: sky for the time of day, sun or moon on its arc, drifting clouds, birds,
 // stars, and weather that means something (Grove: how the week went; Today: how today is going).
@@ -299,7 +300,7 @@ function Particles({ kinds }: { kinds: Particle[] }) {
   useEffect(() => {
     const cv = ref.current!;
     const ctx = cv.getContext('2d');
-    if (!ctx || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!ctx || motionReduced()) return;
     let w = 0, h = 0, raf = 0, visible = true, t = 0;
     let ps: P[] = [];
     const size = () => {
@@ -336,7 +337,7 @@ function Particles({ kinds }: { kinds: Particle[] }) {
     };
     const frame = () => {
       raf = 0;
-      if (!visible || document.hidden) return;
+      if (!visible || pageHidden()) return;
       t += 1;
       ctx.clearRect(0, 0, w, h);
       for (let i = 0; i < ps.length; i++) {
@@ -390,7 +391,7 @@ function Particles({ kinds }: { kinds: Particle[] }) {
       ctx.globalAlpha = 1;
       raf = requestAnimationFrame(frame);
     };
-    const kick = () => { if (!raf && visible && !document.hidden) raf = requestAnimationFrame(frame); };
+    const kick = () => { if (!raf && visible && !pageHidden()) raf = requestAnimationFrame(frame); };
     size();
     const ro = new ResizeObserver(size);
     ro.observe(cv);

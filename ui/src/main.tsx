@@ -1,7 +1,7 @@
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { boot, booted, connect, link, refresh, say, session, signOut, state, toast } from './api';
-import { bridge, haptic } from './bridge';
+import { bridge, haptic, motionReduced, pageHidden } from './bridge';
 import { HatchDefs, Icon, Medal, TIERS } from './components/ui';
 import { UpdateBanner } from './components/UpdateBanner';
 import { cls, dur, plural, reelTotal } from './lib';
@@ -220,7 +220,8 @@ const setAppHeight = () => document.documentElement.style.setProperty('--app-h',
 setAppHeight();
 addEventListener('resize', setAppHeight);
 // Hidden page: every CSS loop pauses (styles.css :root.idle).
-const setIdle = () => document.documentElement.classList.toggle('idle', document.hidden);
+const setIdle = () => document.documentElement.classList.toggle('idle', pageHidden());
+document.documentElement.classList.toggle('reduce-motion', motionReduced());
 setIdle();
 document.addEventListener('visibilitychange', setIdle);
 

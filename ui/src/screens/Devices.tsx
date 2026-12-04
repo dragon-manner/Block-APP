@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { act, api, session, signOut, state } from '../api';
-import { bridge } from '../bridge';
-import { Button, Icon, PageHead, Panel, Sheet, Toggle } from '../components/ui';
+import { bridge, motionReduced } from '../bridge';
+import { Button, Icon, PageHead, Panel, Seg, Sheet, Toggle } from '../components/ui';
 import { ago, cls, deviceColor } from '../lib';
 import type { Device } from '../types';
 
@@ -81,11 +81,15 @@ function ThisDevice() {
 export function Devices() {
   const s = state.value!;
   const [edit, setEdit] = useState<Device | null>(null);
+  const [motion, setMotion] = useState(bridge.pref('motion') || 'on');
   const [name, setName] = useState('');
   return (
     <div class="page">
       <PageHead title="Devices" sub="Everything signed in to this account. Each one reports usage and enforces the same limits." />
       <ThisDevice />
+      <Panel title="Animations" action={<Seg options={[{ value: 'on', label: 'On' }, { value: 'system', label: 'Like the system' }, { value: 'off', label: 'Off' }]} value={motion} onChange={(v: string) => { bridge.pref('motion', v); setMotion(v); document.documentElement.classList.toggle('reduce-motion', motionReduced()); }} />}>
+        <p class="muted small">Moving trees, weather, festivals and counters. "Like the system" follows {bridge.platform === 'windows' ? "Windows' Animation effects setting" : bridge.platform === 'android' ? "Android's Remove animations setting" : "your system's reduce-motion setting"}, which turns them all off when it's off.</p>
+      </Panel>
       <Panel title="All devices">
         <div class="device-list">
           {s.devices.map((d) => (
