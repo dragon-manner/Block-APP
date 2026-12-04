@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"net/http"
 	"strconv"
@@ -127,6 +128,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/history", s.auth(s.history))
 	mux.HandleFunc("GET /api/day", s.auth(s.dayDetail))
 	mux.HandleFunc("GET /api/grove", s.auth(s.grove))
+	mux.HandleFunc("PUT /api/sessions/{id}/pos", s.auth(s.placeTree))
 	mux.HandleFunc("GET /api/target", s.auth(s.targetDetail))
 	mux.HandleFunc("GET /api/ledger", s.auth(s.ledger))
 	mux.HandleFunc("POST /api/focus", s.auth(s.focusStart))
@@ -807,11 +809,14 @@ type SessionRow struct {
 	Seed    int64  `json:"seed"`
 	Reason  string `json:"reason"`
 	Species string `json:"species"`
+	// Pos is where the user planted it on the week's island, "x,y" in 0..1; '' lets the
+	// forest place it from the seed.
+	Pos string `json:"pos"`
 }
 
 func (s *Server) sessionsBetween(userID, from, to int64) []SessionRow {
 	out := []SessionRow{}
-	rows, err := s.db.Query(`SELECT id, mode, label, task_id, started, ended, work_min*cycles, status, seed, reason, species FROM sessions
+	rows, err := s.db.Query(`SELECT id, mode, label, task_id, started, ended, work_min*cycles, status, seed, reason, species, pos FROM sessions
 		WHERE user_id=? AND started>=? AND started<? AND status IN ('completed','abandoned') ORDER BY started`, userID, from, to)
 	if err != nil {
 		return out
@@ -819,10 +824,35 @@ func (s *Server) sessionsBetween(userID, from, to int64) []SessionRow {
 	defer rows.Close()
 	for rows.Next() {
 		var x SessionRow
-		_ = rows.Scan(&x.ID, &x.Mode, &x.Label, &x.TaskID, &x.Started, &x.Ended, &x.Minutes, &x.Status, &x.Seed, &x.Reason, &x.Species)
+		_ = rows.Scan(&x.ID, &x.Mode, &x.Label, &x.TaskID, &x.Started, &x.Ended, &x.Minutes, &x.Status, &x.Seed, &x.Reason, &x.Species, &x.Pos)
 		out = append(out, x)
 	}
 	return out
+}
+
+// placeTree moves a finished tree to where the user wants it on its week's island. Display
+// only: where a tree stands changes nothing anywhere else.
+func (s *Server) placeTree(w http.ResponseWriter, r *http.Request, a authed) (any, error) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var req struct {
+		X float64 `json:"x"`
+		Y float64 `json:"y"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		return nil, err
+	}
+	if req.X < 0 || req.X > 1 || req.Y < 0 || req.Y > 1 {
+		return nil, bad("x and y are 0 to 1")
+	}
+	res, err := s.db.Exec(`UPDATE sessions SET pos=? WHERE id=? AND user_id=? AND status IN ('completed','abandoned')`, fmt.Sprintf("%.3f,%.3f", req.X, req.Y), id, a.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil, apiErr{404, "No such tree."}
+	}
+	s.hub.notify(a.UserID)
+	return map[string]bool{"ok": true}, nil
 }
 
 func (s *Server) grove(w http.ResponseWriter, r *http.Request, a authed) (any, error) {

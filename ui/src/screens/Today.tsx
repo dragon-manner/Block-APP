@@ -8,6 +8,7 @@ import { Forest, tierOf } from '../components/Forest';
 import { skyFor, type Weather } from '../components/Scene';
 import { NextStep } from '../components/Coach';
 import { festivalOn } from '../components/season';
+import { WEATHER_LABEL, live } from '../components/weather';
 import { clock, cls, currentPhase, dur, quietActive, reelTotal, swatch, targetInfo } from '../lib';
 import type { SessionRow } from '../types';
 import { TaskRow } from './Tasks';
@@ -47,19 +48,21 @@ export function Today() {
   const focusMin = s.coach?.focus ?? s.today.focusMin;
   const wx = todaysWeather(e.lockdown.active, left === 0, focusMin, s.rules.dailyFocusGoal);
   const wide = innerWidth >= 760;
+  const lw = live.value;
 
   return (
     <div class="page today">
       <section class="hero">
         <Forest
-          sessions={mine} seed={weekSeed(wk)} sky={skyFor(new Date(now))} weather={wx.w} rainbow={wx.rainbow}
+          sessions={mine} seed={weekSeed(wk)} sky={skyFor(new Date(now))} weather={lw ? lw.weather : wx.w} rainbow={wx.rainbow && (!lw || lw.weather === 'clear')}
+          ground={lw ? { dryness: lw.dryness, wet: lw.wet, wind: lw.wind, snow: lw.weather === 'snow' } : null}
           width={wide ? 760 : 420} height={wide ? 250 : 280} onPick={() => go('grove')}
           label={`This week's forest: ${grown} trees. ${wx.mood}`}
         />
         <div class="hero-text">
           <span class="eyebrow">{new Date(now).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</span>
           <h1>{festivalOn()?.greeting ?? greeting()}</h1>
-          <p class="hero-mood">{wx.mood}</p>
+          <p class="hero-mood">{lw ? `${lw.temp}° and ${WEATHER_LABEL[lw.weather].toLowerCase()}${lw.place ? ` in ${lw.place}` : ''}. ` : ''}{wx.mood}</p>
         </div>
         <div class="hero-stats">
           <button onClick={() => go('rewards')}><Icon name="coffee" size={15} /><b><Count value={s.wallet.breaks} /></b> min free</button>

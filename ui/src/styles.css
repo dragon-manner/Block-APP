@@ -544,7 +544,8 @@ main { min-width: 0; padding: calc(30px + var(--safe-t)) 36px 64px; }
 
 /* ---- Grove & forest ---- */
 .forest { background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; position: relative; }
-.forest svg { display: block; width: 100%; height: auto; }
+/* Only the illustration fills the box: a bare `.forest svg` also blew the chip icons up. */
+.forest .scene > svg, .forest > svg { display: block; width: 100%; height: auto; }
 .forest-tree { transform-box: fill-box; transform-origin: 50% 100%; animation: sprout .8s var(--spring) both; cursor: pointer; }
 .forest-tree:hover { filter: brightness(1.2); }
 @keyframes sprout { from { transform: scale(0); opacity: 0; } }
@@ -570,12 +571,13 @@ main { min-width: 0; padding: calc(30px + var(--safe-t)) 36px 64px; }
    A forever-moving node in the accessibility tree keeps the WebView reporting layout changes
    to every accessibility service on the phone, Keel's own included; an aria-hidden subtree
    isn't in that tree, and canvas particles never are. Keep new loops inside one. */
-.sway { transform-box: fill-box; transform-origin: 50% 100%; animation: breeze 8s ease-in-out infinite; }
-/* Uneven on purpose: a steady pendulum reads as a metronome, a few gusts read as wind. */
+.sway { transform-box: fill-box; transform-origin: 50% 100%; animation: breeze calc(8s * var(--tempo, 1) / var(--windk, 1)) ease-in-out infinite; }
+/* Uneven on purpose: a steady pendulum reads as a metronome, a few gusts read as wind. --amp
+   is the real wind (Scene.tsx): a still day barely moves, a gale bends every tree. */
 @keyframes breeze {
-  0% { transform: rotate(-1.2deg); } 18% { transform: rotate(1.6deg); } 30% { transform: rotate(-.4deg); }
-  46% { transform: rotate(3deg) skewX(-1deg); } 58% { transform: rotate(-1.8deg); } 72% { transform: rotate(1deg); }
-  86% { transform: rotate(-.6deg); } 100% { transform: rotate(-1.2deg); }
+  0% { transform: rotate(calc(var(--amp, 1) * -1.2deg)); } 18% { transform: rotate(calc(var(--amp, 1) * 1.6deg)); } 30% { transform: rotate(calc(var(--amp, 1) * -.4deg)); }
+  46% { transform: rotate(calc(var(--amp, 1) * 3deg)) skewX(calc(var(--amp, 1) * -1deg)); } 58% { transform: rotate(calc(var(--amp, 1) * -1.8deg)); } 72% { transform: rotate(calc(var(--amp, 1) * 1deg)); }
+  86% { transform: rotate(calc(var(--amp, 1) * -.6deg)); } 100% { transform: rotate(calc(var(--amp, 1) * -1.2deg)); }
 }
 @keyframes sway { from { transform: rotate(-1.4deg); } to { transform: rotate(1.4deg); } }
 
@@ -857,3 +859,30 @@ main { min-width: 0; padding: calc(30px + var(--safe-t)) 36px 64px; }
 /* Nothing animates while it can't be seen: a hidden page (document hidden) or a scene
    scrolled out of view (Scene.tsx sets .paused). Saves battery on phones and CPU on desktops. */
 :root.idle *, :root.idle *::before, :root.idle *::after, .scene.paused * { animation-play-state: paused !important; }
+
+.ground-fade { transition: opacity 1.2s ease; }
+.forest-tree.picked { filter: brightness(1.25) drop-shadow(0 0 6px rgba(255,255,255,.5)); }
+.arrange-bar { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 14px; background: var(--surface-2); color: var(--text); font-size: 13.5px; font-weight: 650; border-top: 1px solid var(--line); }
+.live-chip { max-width: 240px; text-align: left; display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 99px; background: rgba(10, 13, 21, .55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: #fff; font-size: 12px; font-weight: 700; pointer-events: auto; }
+
+/* Flow highlighting: the base bands dim as one layer (a single class on the SVG), and the
+   selection's own paths fade in on top, instead of every band re-rendering per hover. */
+.flow .flow-base { opacity: .36; transition: opacity .25s ease; }
+.flow.has-sel .flow-base { opacity: .09; }
+.flow-lit { opacity: .9; animation: fade .22s ease both; }
+.flow-node { transition: opacity .22s ease; }
+
+/* Connections grid (Insights): categories down, devices across. */
+.cgrid { display: grid; grid-template-columns: minmax(96px, 1.3fr) repeat(var(--cols), minmax(0, 1fr)); gap: 6px; align-items: stretch; }
+.cg-head, .cg-row { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 8px 10px; border-radius: 13px; background: var(--surface-2); text-align: left; min-width: 0; transition: background .15s; }
+.cg-head { align-items: center; text-align: center; }
+.cg-head i, .cg-row i { width: 9px; height: 9px; border-radius: 50%; }
+.cg-head span, .cg-row span { font-size: 12.5px; font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cg-head b, .cg-row b { font-size: 11.5px; color: var(--text-2); font-weight: 650; }
+.cg-head.on, .cg-row.on { background: var(--surface-3); box-shadow: inset 0 0 0 1.5px var(--text-2); }
+.cg-cell { display: grid; place-items: center; text-align: center; border-radius: 13px; min-height: 46px; font-size: 12.5px; font-weight: 750; font-variant-numeric: tabular-nums; color: #fff; background: color-mix(in srgb, var(--c) calc(var(--k) * 100%), var(--surface-2)); transition: opacity .2s ease, transform .15s ease, box-shadow .15s; text-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.cg-cell:active { transform: scale(.95); }
+.cg-cell.zero { color: var(--text-3); text-shadow: none; }
+.cg-cell.dim { opacity: .28; }
+.cg-cell.on { box-shadow: inset 0 0 0 2px #fff; }
+@media (max-width: 640px) { .cgrid { gap: 4px; grid-template-columns: minmax(84px, 1.2fr) repeat(var(--cols), minmax(0, 1fr)); } .cg-cell { min-height: 40px; font-size: 11.5px; border-radius: 11px; } .cg-head, .cg-row { padding: 7px 8px; border-radius: 11px; } }

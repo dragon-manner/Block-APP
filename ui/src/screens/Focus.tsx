@@ -4,6 +4,8 @@ import { haptic } from '../bridge';
 import { go } from '../nav';
 import { Button, Chips, HoldButton, Icon, PageHead, Panel, Seg, Stepper, Toggle, useNow } from '../components/ui';
 import { Tree, TreeShape, speciesName } from '../components/Tree';
+import { live } from '../components/weather';
+import { arrangeFor } from './Grove';
 import { Scene, skyFor } from '../components/Scene';
 import { categoryName, clock, cls, currentPhase, distractingCategories, plural } from '../lib';
 import type { Focus } from '../types';
@@ -46,7 +48,7 @@ function Planted({ f, species, onAgain }: { f: Focus; species: string; onAgain: 
       <p class="muted">{mins} focused minutes{mins >= 25 ? '. If anything was locked down, one debt is cleared.' : '.'}</p>
       <div class="row gap">
         <Button onClick={onAgain}>Another round</Button>
-        <Button kind="ghost" icon="grove" onClick={() => go('grove')}>See your forest</Button>
+        <Button kind="ghost" icon="grove" onClick={() => { arrangeFor.value = f.id; go('grove'); }}>Choose its spot</Button>
       </div>
     </Panel>
   );
@@ -81,8 +83,8 @@ function Active({ f }: { f: Focus }) {
     <Panel class={cls('focus-active', phase.kind === 'break' && 'is-break')}>
       <div class="living">
         <Scene
-          sky={phase.kind === 'break' ? 'dusk' : skyFor()} weather="clear" width={420} height={300} birds={2}
-          particles={[]}
+          sky={phase.kind === 'break' ? 'dusk' : skyFor()} weather={live.value?.weather ?? 'clear'} width={420} height={300} birds={2}
+          wind={live.value?.wind}
           label={`Your ${speciesName(s.focusSpecies || 'oak')} is ${Math.round(Math.min(1, growth) * 100)}% grown`}
         >
           <ellipse cx="210" cy="246" rx="150" ry="26" fill="#000" opacity=".2" />

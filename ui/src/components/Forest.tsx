@@ -99,9 +99,16 @@ function Stump() {
   );
 }
 
-export function Forest({ sessions, seed, onPick, compact, animate, label, sky = 'day', weather, width = 400, height = 230, rainbow }: {
+export type Ground = { dryness: number; wet: number; wind?: number; snow?: boolean };
+export type Arrange = { selected: number | null; onSelect: (id: number) => void; onPlace: (x: number, y: number) => void };
+
+export function Forest({ sessions, seed, onPick, compact, animate, label, sky = 'day', weather, width = 400, height = 230, rainbow, ground, arrange }: {
   sessions: SessionRow[]; seed: number; onPick?: (s: SessionRow) => void; compact?: boolean; animate?: boolean; label?: string; sky?: Sky; weather?: Weather;
   width?: number; height?: number; rainbow?: boolean;
+  /** The real ground: dry after a dry spell, puddled after rain (components/weather.ts). */
+  ground?: Ground | null;
+  /** Arranging: tap a tree to pick it up, tap the ground to plant it there. */
+  arrange?: Arrange;
 }) {
   const alive = !compact || animate;
   const W = width, H = height, CX = W / 2, CY = H - 54, RX = W / 2 - 14;
@@ -111,9 +118,15 @@ export function Forest({ sessions, seed, onPick, compact, animate, label, sky = 
   const pts = spots(list.length, seed, CX, CY, RX);
   // Wide scenes (the Today hero) spread the island, so trees scale up with it.
   const base = (list.length > 36 ? 58 : list.length > 18 ? 70 : list.length > 10 ? 82 : 92) * Math.min(1.35, Math.max(1, W / 520));
+  // A spot the user chose ("x,y" in 0..1 across the island) beats the seeded one.
+  const at = (s: SessionRow, i: number) => {
+    const m = /^([\d.]+),([\d.]+)$/.exec(s.pos ?? '');
+    if (!m) return pts[i];
+    return { x: CX + (Number(m[1]) * 2 - 1) * RX * 0.88, y: CY + (Number(m[2]) * 2 - 1) * RY * 0.75 };
+  };
   const placed = list
     .map((s, i) => {
-      const p = pts[i];
+      const p = at(s, i);
       const depth = 0.72 + 0.42 * ((p.y - (CY - RY)) / (2 * RY));
       const dead = s.status !== 'completed';
       const size = base * depth * (dead ? 0.62 : 0.78 + 0.32 * Math.min(1, s.minutes / 90));
@@ -131,24 +144,57 @@ export function Forest({ sessions, seed, onPick, compact, animate, label, sky = 
   });
   const [g1, g2, g3] = GROUND[sky];
   const day = sky !== 'night';
+  const dry = ground?.dryness ?? 0, wet = ground?.wet ?? 0;
+  const tuftColor = dry > 0.5 ? '#B49A5C' : g3;
+  // Taps on the island, in its own coordinates, back to 0..1 (clamped inside the ellipse).
+  const placeAt = (e: MouseEvent) => {
+    if (!arrange || arrange.selected === null) return;
+    const svg = (e.currentTarget as SVGGraphicsElement).ownerSVGElement;
+    const ctm = svg?.getScreenCTM();
+    if (!svg || !ctm) return;
+    const pt = svg.createSVGPoint();
+    pt.x = e.clientX; pt.y = e.clientY;
+    const p = pt.matrixTransform(ctm.inverse());
+    let nx = (p.x - CX) / (RX * 0.88), ny = (p.y - CY) / (RY * 0.75);
+    const d = Math.hypot(nx, ny);
+    if (d > 1) { nx /= d; ny /= d; }
+    arrange.onPlace((nx + 1) / 2, (ny + 1) / 2);
+  };
   return (
-    <Scene sky={sky} weather={wx} width={W} height={H} lite={compact} rainbow={rainbow} birds={compact ? 0 : 1 + Math.min(3, Math.floor(grown / 8))} label={label ?? `${grown} trees`}>
+    <Scene sky={sky} weather={wx} width={W} height={H} lite={compact} rainbow={rainbow} birds={compact ? 0 : 1 + Math.min(3, Math.floor(grown / 8))} label={label ?? `${grown} trees`} wind={ground?.wind}>
       <ellipse cx={CX} cy={CY + 10} rx={RX} ry={RY} fill="#000" opacity=".25" />
       <ellipse cx={CX} cy={CY} rx={RX} ry={RY} fill={g1} />
       <ellipse cx={CX} cy={CY - 3} rx={RX - 8} ry={RY - 6} fill={g2} />
       <ellipse cx={CX - 30} cy={CY - 8} rx={RX - 70} ry={RY - 22} fill={g3} opacity=".5" />
+      {/* The real ground: browning and cracking through a dry spell, greener with puddles after
+          rain, white under snow. */}
+      {dry > 0.05 && <ellipse class="ground-fade" cx={CX} cy={CY - 2} rx={RX - 4} ry={RY - 4} fill="#A8844A" opacity={Math.min(0.62, dry * 0.68)} />}
+      {dry > 0.45 && Array.from({ length: Math.round(4 + dry * 8) }, (_, i) => {
+        const a = r() * Math.PI * 2, m = 0.2 + Math.sqrt(r()) * 0.7, x = CX + Math.cos(a) * m * RX * 0.85, y = CY + Math.sin(a) * m * RY * 0.7;
+        return <path key={'ck' + i} d={`M${x} ${y} l 5 2 l 3 -2 l 6 3 m -9 -1 l -2 4`} stroke="#6E5230" stroke-width=".8" fill="none" opacity={0.25 + dry * 0.35} />;
+      })}
+      {wet > 0.1 && dry < 0.05 && <ellipse class="ground-fade" cx={CX} cy={CY - 2} rx={RX - 4} ry={RY - 4} fill="#2E8C4A" opacity={wet * 0.22} />}
+      {wet > 0.35 && !compact && [[-0.45, 0.35, 26], [0.3, 0.55, 20], [0.55, -0.1, 14]].slice(0, wet > 0.7 ? 3 : 2).map(([dx, dy, w], i) => (
+        <g key={'pd' + i}>
+          <ellipse cx={CX + dx * RX} cy={CY + dy * RY} rx={w} ry={w / 4.5} fill="#5E9BCF" opacity=".55" />
+          <ellipse cx={CX + dx * RX - 3} cy={CY + dy * RY - 1} rx={w * 0.5} ry={w / 12} fill="#CFE6FF" opacity=".4" />
+        </g>
+      ))}
+      {ground?.snow && <ellipse cx={CX} cy={CY - 3} rx={RX - 6} ry={RY - 5} fill="#F4F8FF" opacity=".55" />}
+      {arrange && <ellipse cx={CX} cy={CY} rx={RX} ry={RY} fill="transparent" style={{ cursor: arrange.selected !== null ? 'crosshair' : 'default' }} onClick={placeAt as any} />}
       {!compact && grown >= 20 && <Pond x={CX + RX * 0.58} y={CY + 14} w={64} />}
       {tufts.map((t, i) => (
-        <path key={i} d={`M${t.x - 2} ${t.y} l 1 -4 M${t.x} ${t.y} l 0 -5 M${t.x + 2} ${t.y} l -1 -4`} stroke={g3} stroke-width="1.1" stroke-linecap="round" />
+        <path key={i} d={`M${t.x - 2} ${t.y} l 1 -4 M${t.x} ${t.y} l 0 -5 M${t.x + 2} ${t.y} l -1 -4`} stroke={tuftColor} stroke-width="1.1" stroke-linecap="round" />
       ))}
       {flowers.map((f, i) => <circle key={'f' + i} cx={f.x} cy={f.y} r="1.6" fill={f.c} />)}
       {placed.map(({ s, i, x, y, size, dead }) => (
-        <g key={s.id} class="forest-tree" style={{ animationDelay: `${Math.min(1.2, i * 0.045)}s` }} onClick={() => onPick?.(s)}>
+        <g key={s.id} class={`forest-tree ${arrange?.selected === s.id ? 'picked' : ''}`} style={{ animationDelay: `${Math.min(1.2, i * 0.045)}s` }} onClick={() => (arrange ? arrange.onSelect(s.id) : onPick?.(s))}>
+          {arrange?.selected === s.id && <ellipse cx={x} cy={y + 1} rx={size * 0.32} ry={size * 0.09} fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-dasharray="3 3" />}
           <title>{s.label || (dead ? 'Withered' : `${s.minutes} min`)}</title>
           <g transform={`translate(${x - size / 2} ${y - size * 0.92}) scale(${size / 100})`}>
             {dead ? <Stump /> : (
               // Each tree on its own clock and tempo, so the grove moves like wind, not in step.
-              <g class={alive ? 'sway' : undefined} style={{ animationDelay: `${-((s.id * 1.7) % 9)}s`, animationDuration: `${6.5 + (s.id % 5) * 0.9}s` }}>
+              <g class={alive ? 'sway' : undefined} style={{ animationDelay: `${-((s.id * 1.7) % 9)}s`, '--tempo': (0.82 + (s.id % 5) * 0.11).toFixed(2) } as any}>
                 <TreeShape seed={s.seed} species={s.species} minutes={s.minutes} />
               </g>
             )}

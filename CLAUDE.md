@@ -159,6 +159,15 @@ desktop `notify-send`, each shown once per id) and, an hour later with nothing s
 `autoFocus` starts a strict catch-up session itself (`device_id` 0, `coach-auto` ledger row). It
 ends at its end time like any session. `nudge` is display-only: no verdict reads it.
 
+**Live weather** (`ui/src/components/weather.ts`): the scenes for this week and today show the
+weather where the user is (Open-Meteo, no key; a place from Grove's chip, else the device's coarse
+position, else an IP lookup; only rounded coordinates leave the device). It sets the real sunrise
+and sunset (`skyFor`), rain/snow/fog/wind, tree sway from the real wind (`--amp`/`--windk` on the
+scene), and the ground: dry and cracked after a dry spell, puddled after rain. Past weeks keep the
+week's own weather. Android grants the WebView coarse location through `onGeolocationPermissions
+ShowPrompt` (`ACCESS_COARSE_LOCATION`, optional). Trees can be placed by hand: `sessions.pos`
+("x,y" in 0..1 on the island), `PUT /api/sessions/{id}/pos`, Grove's Arrange.
+
 **Seasons and festivals** (`ui/src/components/season.ts`) are cosmetic: Scene adds seasonal
 particles and festival decorations (lunar dates listed per year; a missing year shows none),
 Today greets with the festival, `<html data-festival>` tints the brand mark. Preview one with

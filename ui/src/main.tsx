@@ -17,6 +17,7 @@ import { Limits } from './screens/Limits';
 import { Devices } from './screens/Devices';
 import { applyAccent } from './screens/accent';
 import { applySeason } from './components/season';
+import { startLiveWeather } from './components/weather';
 import { go, route, type Route } from './nav';
 import './styles.css';
 
@@ -194,6 +195,7 @@ function App() {
   useEffect(() => {
     applyAccent();
     applySeason();
+    startLiveWeather();
     void boot();
     const h = () => {
       const r = location.hash.slice(1) as Route;

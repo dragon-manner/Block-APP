@@ -9,6 +9,42 @@ import { skyFor } from '../components/Scene';
 import { Tree, speciesFor, speciesName } from '../components/Tree';
 import { cls, dur } from '../lib';
 import type { Quest, SessionRow } from '../types';
+import { signal } from '@preact/signals';
+import { Field } from '../components/ui';
+import { WEATHER_LABEL, live, livePlace, savedPlace, searchPlaces, setPlace, type Place } from '../components/weather';
+
+/** A tree to pick up as soon as the Grove opens (set by Focus's "Choose its spot"). */
+export const arrangeFor = signal<number | null>(null);
+
+/** Where the live weather comes from: here (the device), a city, or nowhere. */
+function PlaceSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [q, setQ] = useState('');
+  const [res, setRes] = useState<Place[]>([]);
+  const saved = savedPlace();
+  useEffect(() => {
+    const t = setTimeout(() => void searchPlaces(q).then(setRes), 300);
+    return () => clearTimeout(t);
+  }, [q]);
+  const pick = (p: Place | 'off' | null) => { setPlace(p); haptic('tick'); onClose(); };
+  return (
+    <Sheet open={open} onClose={onClose} title="Live weather">
+      <p class="muted small">The grove shows the sky, rain, wind and ground where you are. {saved === 'off' ? 'It is off: the grove shows how your week went instead.' : livePlace.value ? `Now: ${livePlace.value}.` : ''}</p>
+      <div class="stack mt">
+        <Button kind="ghost" icon="globe" onClick={() => pick(null)}>Use my location</Button>
+        <Field label="Or pick a city">
+          <input value={q} placeholder="Mumbai" onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+        </Field>
+        <div class="picker-list">
+          {res.map((p) => (
+            <button key={`${p.lat},${p.lon}`} class="picker-row" onClick={() => pick(p)}><Icon name="globe" size={16} /><span class="grow">{p.name}</span></button>
+          ))}
+        </div>
+        <button class="link small" onClick={() => pick('off')}>Turn live weather off</button>
+        <p class="muted small">Only a rounded location goes to Open-Meteo for the forecast. Nothing about your usage does.</p>
+      </div>
+    </Sheet>
+  );
+}
 
 /** Monday of the local week containing ms, as YYYY-MM-DD. The server's weekStart agrees. */
 export function weekOf(ms: number) {
@@ -63,6 +99,21 @@ export function Grove() {
   const thisWeek = weekOf(Date.now());
   const [week, setWeek] = useState(thisWeek);
   const [pick, setPick] = useState<SessionRow | null>(null);
+  const lw = live.value;
+  const [placeOpen, setPlaceOpen] = useState(false);
+  // Arranging: pick a tree up, put it down. Opened straight from a freshly planted tree too.
+  const [arranging, setArranging] = useState(arrangeFor.value !== null);
+  const [moving, setMoving] = useState<number | null>(arrangeFor.value);
+  useEffect(() => { arrangeFor.value = null; }, []);
+  const plant = async (x: number, y: number) => {
+    if (moving === null) return;
+    const id = moving;
+    const pos = `${x.toFixed(3)},${y.toFixed(3)}`;
+    setList((l) => l?.map((t) => (t.id === id ? { ...t, pos } : t)) ?? l);
+    haptic('success');
+    setMoving(null);
+    try { await api('PUT', `/sessions/${id}/pos`, { x, y }); } catch { say("Couldn't save where it grows", 'bad'); }
+  };
   useEffect(() => {
     let live = true;
     api('GET', '/grove?days=371').then((d) => live && setList(d.sessions)).catch(() => {});
@@ -100,6 +151,9 @@ export function Grove() {
         <Forest
           key={week} sessions={cur} seed={weekSeed(week)} onPick={setPick} sky={week === thisWeek ? skyFor() : 'day'}
           width={innerWidth >= 760 ? 640 : 420} height={innerWidth >= 760 ? 300 : 320}
+          weather={week === thisWeek && lw ? lw.weather : undefined}
+          ground={week === thisWeek && lw ? { dryness: lw.dryness, wet: lw.wet, wind: lw.wind, snow: lw.weather === 'snow' } : null}
+          arrange={arranging ? { selected: moving, onSelect: (id) => { haptic('tick'); setMoving(id); }, onPlace: plant } : undefined}
           label={`${grown.length} trees, week of ${weekLabel(week)}. ${WEATHER_WORDS[forestWeather(grown.length, cur.length - grown.length, new Date().getMonth(), weekSeed(week), week === thisWeek && skyFor() === 'night')]}.`}
         />
         <div class="forest-head">
@@ -109,12 +163,29 @@ export function Grove() {
             <span class="forest-sub">{grown.length} {grown.length === 1 ? 'tree' : 'trees'}{cur.length > grown.length ? `, ${cur.length - grown.length} withered` : ''}{nextTier ? ` · ${nextTier.min - grown.length} more to ${nextTier.name.toLowerCase()}` : ''}</span>
             <span class="forest-sub">{WEATHER_WORDS[forestWeather(grown.length, cur.length - grown.length, new Date().getMonth(), weekSeed(week), week === thisWeek && skyFor() === 'night')]}</span>
           </div>
-          <div class="week-nav">
-            <button class="icon-btn subtle" onClick={() => setWeek(shiftWeek(week, -1))} aria-label="Previous week"><Icon name="chevL" size={18} /></button>
-            <button class="icon-btn subtle" disabled={week >= thisWeek} onClick={() => setWeek(shiftWeek(week, 1))} aria-label="Next week"><Icon name="chevR" size={18} /></button>
+          <div class="stack" style={{ gap: 6, alignItems: 'flex-end' }}>
+            <div class="week-nav">
+              <button class="icon-btn subtle" onClick={() => setWeek(shiftWeek(week, -1))} aria-label="Previous week"><Icon name="chevL" size={18} /></button>
+              <button class="icon-btn subtle" disabled={week >= thisWeek} onClick={() => setWeek(shiftWeek(week, 1))} aria-label="Next week"><Icon name="chevR" size={18} /></button>
+            </div>
+            {week === thisWeek && (
+              <button class="live-chip" onClick={() => setPlaceOpen(true)}>
+                <Icon name="globe" size={13} />
+                {lw ? `${lw.place || 'Here'} · ${lw.temp}° · ${WEATHER_LABEL[lw.weather]}${lw.dryness > 0.45 ? ' · dry spell' : lw.wet > 0.35 ? ' · wet ground' : ''}` : 'Live weather'}
+              </button>
+            )}
+            {cur.length > 0 && <button class="live-chip" onClick={() => { setArranging(!arranging); setMoving(null); }}><Icon name="grove" size={13} /> {arranging ? 'Done' : 'Arrange'}</button>}
           </div>
         </div>
+        {arranging && (
+          <div class="arrange-bar">
+            <Icon name="grove" size={16} />
+            <span class="grow">{moving === null ? 'Tap a tree to pick it up.' : 'Now tap the ground where it should grow.'}</span>
+            <Button small onClick={() => { setArranging(false); setMoving(null); }}>Done</Button>
+          </div>
+        )}
       </div>
+      <PlaceSheet open={placeOpen} onClose={() => setPlaceOpen(false)} />
 
       {cur.length > grown.length && (
         <div class="withered-strip">

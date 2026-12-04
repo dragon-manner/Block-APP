@@ -10,6 +10,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
+import android.webkit.GeolocationPermissions
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -92,6 +94,12 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    private var pendingGeo: Pair<String, GeolocationPermissions.Callback>? = null
+    private val askLocation = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        pendingGeo?.let { (origin, cb) -> cb.invoke(origin, granted, false) }
+        pendingGeo = null
+    }
+
     /** One WebView for the activity's life, so leaving for setup and back doesn't reload the UI. */
     @SuppressLint("SetJavaScriptEnabled")
     private fun obtainWebView(): WebView {
@@ -123,6 +131,19 @@ class MainActivity : ComponentActivity() {
                 if (request.url.host == ASSET_HOST) return false
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 return true
+            }
+        }
+        // The UI asks for a coarse position for the grove's live weather. Granted only with the
+        // app's own location permission; refused, the UI falls back to a city or the IP.
+        view.settings.setGeolocationEnabled(true)
+        view.webChromeClient = object : WebChromeClient() {
+            override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                    callback.invoke(origin, true, false)
+                } else {
+                    pendingGeo = origin to callback
+                    askLocation.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                }
             }
         }
         view.addJavascriptInterface(

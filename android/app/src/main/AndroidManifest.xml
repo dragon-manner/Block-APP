@@ -6,6 +6,8 @@
          phone, laptop and browsers. 1.x deliberately had no network permission (offline unlock
          keys); that design is gone, and this is the one permission its replacement needs. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Coarse only: the grove shows the weather where you are (ui weather.ts). Optional. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- In-app updates from GitHub releases (sync/Updater). The user still grants "Install
          unknown apps" once, and only an APK signed with this app's key can update it. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

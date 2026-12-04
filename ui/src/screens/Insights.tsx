@@ -1,4 +1,5 @@
-import { createContext } from 'preact';
+import { Fragment, createContext } from 'preact';
+import { haptic } from '../bridge';
 import { useContext, useEffect, useMemo, useState } from 'preact/hooks';
 import { api, catalog, deviceNames, state } from '../api';
 import { go } from '../nav';
@@ -290,10 +291,94 @@ function MiniRows({ rows, total, format = dur }: { rows: { id: string; label: st
   );
 }
 
+/** Device × category, every crossing a tile you can open: on a phone this replaces the flow,
+ *  whose labels and bands don't fit a narrow screen, and on a desktop it's the exact numbers. */
+function ConnectGrid({ apps }: { apps: UsageRow[] }) {
+  const pick = useContext(PickCtx);
+  const [sel, setSel] = useState<{ c?: string; d?: string } | null>(null);
+  const devTot: Record<string, number> = {}, catTot: Record<string, number> = {}, cell: Record<string, number> = {};
+  for (const a of apps) {
+    const c = targetInfo(a.target, a.name).category;
+    for (const [d, v] of Object.entries(a.byDevice)) {
+      if (v <= 0) continue;
+      devTot[d] = (devTot[d] ?? 0) + v;
+      catTot[c] = (catTot[c] ?? 0) + v;
+      cell[c + '|' + d] = (cell[c + '|' + d] ?? 0) + v;
+    }
+  }
+  const devs = Object.keys(devTot).sort((a, b) => devTot[b] - devTot[a]);
+  const cats = Object.keys(catTot).sort((a, b) => catTot[b] - catTot[a]);
+  const max = Math.max(1, ...Object.values(cell));
+  const total = Object.values(devTot).reduce((s, v) => s + v, 0) || 1;
+  const short = (n: string) => (n.length > 12 ? n.slice(0, 11) + '…' : n);
+  const rows = sel ? apps
+    .filter((a) => (!sel.c || targetInfo(a.target, a.name).category === sel.c))
+    .map((a) => ({ a, v: sel.d ? a.byDevice[sel.d] ?? 0 : Object.values(a.byDevice).reduce((s, x) => s + x, 0) }))
+    .filter((x) => x.v > 0).sort((x, y) => y.v - x.v) : [];
+  const selTotal = rows.reduce((s, x) => s + x.v, 0);
+  const tap = (next: { c?: string; d?: string }) => {
+    haptic('tick');
+    setSel(sel && sel.c === next.c && sel.d === next.d ? null : next);
+  };
+  return (
+    <div>
+      <div class="cgrid" style={{ '--cols': devs.length } as any}>
+        <span />
+        {devs.map((d) => (
+          <button key={d} class={cls('cg-head', sel?.d === d && !sel.c && 'on')} onClick={() => tap({ d })}>
+            <i style={{ background: deviceFill(d) }} />
+            <span>{short(deviceNames.value[d] ?? 'Device')}</span>
+            <b>{dur(devTot[d])}</b>
+          </button>
+        ))}
+        {cats.map((c) => (
+          <Fragment key={c}>
+            <button class={cls('cg-row', sel?.c === c && !sel.d && 'on')} onClick={() => tap({ c })}>
+              <i style={{ background: catInk(c).color }} />
+              <span>{categoryName(c)}</span>
+              <b>{dur(catTot[c])}</b>
+            </button>
+            {devs.map((d) => {
+              const v = cell[c + '|' + d] ?? 0;
+              const on = sel && (!sel.c || sel.c === c) && (!sel.d || sel.d === d);
+              return (
+                <button key={d} class={cls('cg-cell', v === 0 && 'zero', sel && !on && 'dim', sel?.c === c && sel?.d === d && 'on')}
+                  style={{ '--c': catInk(c).color, '--k': v ? (0.14 + 0.72 * Math.sqrt(v / max)).toFixed(2) : 0 } as any}
+                  disabled={v === 0} onClick={() => tap({ c, d })} aria-label={`${categoryName(c)} on ${deviceNames.value[d] ?? 'device'}: ${dur(v)}`}>
+                  {v ? dur(v, true) : '–'}
+                </button>
+              );
+            })}
+          </Fragment>
+        ))}
+      </div>
+      {sel && (
+        <div class="flow-detail" key={(sel.c ?? '') + (sel.d ?? '')}>
+          <div>
+            <h4>{sel.c && sel.d ? 'Category on this device' : sel.c ? 'Category' : 'Device'}</h4>
+            <b style={{ fontSize: 17 }}>{[sel.c && categoryName(sel.c), sel.d && (deviceNames.value[sel.d] ?? 'Device')].filter(Boolean).join(' on ')}</b>
+            <p class="muted small mt-s">{dur(selTotal)} · {pct(selTotal, total)}% of all screen time{sel.c && sel.d ? ` · ${pct(selTotal, catTot[sel.c])}% of this category` : ''}</p>
+            <div class="row gap wrap mt-s">
+              {sel.c && <Button small kind="ghost" onClick={() => pick('c:' + sel.c)}>Open category</Button>}
+              {sel.d && <Button small kind="ghost" onClick={() => pick('d:' + sel.d)}>Open device</Button>}
+            </div>
+          </div>
+          <div>
+            <h4>Apps and sites</h4>
+            <MiniRows total={selTotal} rows={rows.slice(0, 10).map(({ a, v }) => ({ id: a.target, label: targetInfo(a.target, a.name).name, value: v, color: swatch(a.target) }))} />
+            {rows.length > 10 && <p class="muted small mt-s">and {rows.length - 10} more</p>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Connections({ apps, hours }: { apps: UsageRow[]; hours: Record<string, number[]> }) {
   const pick = useContext(PickCtx);
   const [sel, setSel] = useState<string | null>(null);
   const wide = innerWidth >= 640;
+  const [view, setView] = useState<'flow' | 'grid'>(wide ? 'flow' : 'grid');
   // Device, category, app: the time-of-day column read as noise, and the day charts say when.
   const model = useMemo(() => flowModel(apps, hours, false, wide ? 16 : 11), [apps, hours, wide]);
   if (!apps.length) return null;
@@ -305,7 +390,9 @@ function Connections({ apps, hours }: { apps: UsageRow[]; hours: Record<string, 
   const colOf = (id: string) => model.columns.findIndex((c) => c.some((n) => n.id === id));
   const kindName: Record<string, string> = { t: 'Part of the day', d: 'Device', c: 'Category', a: 'App or site', r: 'Apps & sites' };
   return (
-    <Panel title="How it connects" action={<span class="muted small">{sel ? <button class="link small" onClick={() => setSel(null)}>Clear</button> : 'Tap anything to trace it'}</span>}>
+    <Panel title="How it connects" action={<Seg options={[{ value: 'grid', label: 'Grid' }, { value: 'flow', label: 'Flow' }]} value={view} onChange={(v) => { setView(v); setSel(null); }} />}>
+      {view === 'grid' ? <ConnectGrid apps={apps} /> : <>
+      <p class="muted small" style={{ marginTop: -6, marginBottom: 8 }}>{sel ? <button class="link small" onClick={() => setSel(null)}>Clear the selection</button> : 'Tap a device, category or app to trace it.'}</p>
       <Flow columns={model.columns} paths={model.paths} format={(v) => dur(v)} heads={heads} selected={sel} onSelect={setSel} />
       {node && sel && (
         <div class="flow-detail" key={sel}>
@@ -343,6 +430,7 @@ function Connections({ apps, hours }: { apps: UsageRow[]; hours: Record<string, 
           </div>
         </div>
       )}
+      </>}
     </Panel>
   );
 }

@@ -98,6 +98,7 @@ func openDB(path string) (*sql.DB, error) {
 		{"ledger", "brk", "INTEGER NOT NULL DEFAULT 0"},     // earned break minutes, +/-
 		{"sessions", "species", "TEXT NOT NULL DEFAULT ''"}, // '' = legacy, drawn from the seed
 		{"tasks", "kind", "TEXT NOT NULL DEFAULT ''"},       // 'goal' = a missed focus goal's debt
+		{"sessions", "pos", "TEXT NOT NULL DEFAULT ''"},     // where the user planted it, "x,y"
 	} {
 		if err := addColumn(db, c[0], c[1], c[2]); err != nil {
 			return nil, err

@@ -95,7 +95,7 @@ export type State = {
   stats: { sessions: number; focusMinutes: number; tasksDone: number; withered: number; focusGoal: number };
 };
 
-export type SessionRow = { id: number; mode: string; label: string; taskId: number; started: number; ended: number; minutes: number; status: 'completed' | 'abandoned'; seed: number; reason: string; species: string };
+export type SessionRow = { id: number; mode: string; label: string; taskId: number; started: number; ended: number; minutes: number; status: 'completed' | 'abandoned'; seed: number; reason: string; species: string; pos?: string };
 
 export type Category = { id: string; name: string; distracting: boolean };
 export type Target = { id: string; name: string; category: string; reels?: boolean; android: string[]; domains: string[]; desktop: string[] };

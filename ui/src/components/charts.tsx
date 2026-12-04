@@ -282,6 +282,13 @@ export function Flow({ columns, paths, format, heads, selected, onSelect }: {
     return { pos, bands, H, val, k, band };
   }, [columns, paths, W]);
   const active = selected ?? hover;
+  // Hover settles before it redraws: sweeping the pointer across the chart used to re-render
+  // every band for every node it crossed, which is what read as jank.
+  const hoverTimer = useRef(0);
+  const hoverTo = (id: string | null) => {
+    clearTimeout(hoverTimer.current);
+    hoverTimer.current = window.setTimeout(() => setHover(id), id ? 70 : 120);
+  };
   const lit = useMemo(() => through(paths, active), [paths, active]);
   // The lit share of each link, from the paths that run through the selection.
   const litLinks = useMemo(() => {
@@ -300,33 +307,44 @@ export function Flow({ columns, paths, format, heads, selected, onSelect }: {
   const inkOf: Record<string, Ink> = {};
   for (const nd of nodes) inkOf[nd.id] = nd.ink;
   const { pos, bands, H, val, k, band } = layout;
+  // The parts that don't change with the selection are built once per layout and reused, so a
+  // selection only re-renders the lit paths and the node labels.
+  const still = useMemo(() => (
+    <>
+      <defs>
+        {bands.map(({ l, x0, x1 }, i) => (
+          <linearGradient key={i} id={`${uid}-${i}`} gradientUnits="userSpaceOnUse" x1={x0} x2={x1} y1="0" y2="0">
+            <stop offset="0" stop-color={inkOf[l.from]?.color ?? '#888'} />
+            <stop offset="1" stop-color={inkOf[l.to]?.color ?? '#888'} />
+          </linearGradient>
+        ))}
+        <clipPath id={`${uid}-reveal`}><rect class="flow-reveal" x="0" y="0" width={W} height={H} /></clipPath>
+      </defs>
+      <g clip-path={`url(#${uid}-reveal)`} class="flow-base">
+        {bands.map(({ l, x0, x1, y0, y1, h }, i) => (
+          <path key={'b' + i} class="flow-band" d={band(x0, y0, x1, y1, h)} fill={`url(#${uid}-${i})`}>
+            <title>{`${nodes.find((x) => x.id === l.from)?.label} → ${nodes.find((x) => x.id === l.to)?.label}: ${format(l.value)}`}</title>
+          </path>
+        ))}
+      </g>
+    </>
+  ), [layout]);
   return (
     <div class="chart" ref={box}>
       {measured > 0 && (
-        <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} onPointerLeave={() => setHover(null)} role="img" aria-label="How screen time flows from devices to categories to apps">
-          <defs>
-            {bands.map(({ l, x0, x1 }, i) => (
-              <linearGradient key={i} id={`${uid}-${i}`} gradientUnits="userSpaceOnUse" x1={x0} x2={x1} y1="0" y2="0">
-                <stop offset="0" stop-color={inkOf[l.from]?.color ?? '#888'} />
-                <stop offset="1" stop-color={inkOf[l.to]?.color ?? '#888'} />
-              </linearGradient>
-            ))}
-            <clipPath id={`${uid}-reveal`}><rect class="flow-reveal" x="0" y="0" width={W} height={H} /></clipPath>
-          </defs>
+        <svg class={active ? 'flow has-sel' : 'flow'} viewBox={`0 0 ${W} ${H}`} width={W} height={H} onPointerLeave={() => hoverTo(null)} role="img" aria-label="How screen time flows from devices to categories to apps">
+          {still}
           {heads?.map((h, i) => (
             <text key={h} class="flow-head" x={i === 0 ? colX[i] + NW : i === n - 1 ? colX[i] : colX[i] + NW / 2} y={12} text-anchor={i === 0 ? 'end' : i === n - 1 ? 'start' : 'middle'}>{h}</text>
           ))}
-          <g clip-path={`url(#${uid}-reveal)`}>
-            {bands.map(({ l, x0, x1, y0, y1, h }, i) => (
-              <path key={'b' + i} class="flow-band" d={band(x0, y0, x1, y1, h)} fill={`url(#${uid}-${i})`} opacity={active ? 0.1 : 0.34}>
-                <title>{`${nodes.find((x) => x.id === l.from)?.label} → ${nodes.find((x) => x.id === l.to)?.label}: ${format(l.value)}`}</title>
-              </path>
-            ))}
-            {active && bands.map(({ key, x0, x1, y0, y1 }, i) => {
-              const v = litLinks[key];
-              return v ? <path key={'l' + i} class="flow-band" d={band(x0, y0, x1, y1, v * k)} fill={`url(#${uid}-${i})`} opacity={0.85} /> : null;
-            })}
-          </g>
+          {active && (
+            <g class="flow-lit" key={active}>
+              {bands.map(({ key, x0, x1, y0, y1 }, i) => {
+                const v = litLinks[key];
+                return v ? <path key={'l' + i} d={band(x0, y0, x1, y1, v * k)} fill={`url(#${uid}-${i})`} /> : null;
+              })}
+            </g>
+          )}
           {nodes.map((nd, ni) => {
             const p = pos[nd.id];
             if (!p) return null;
@@ -338,7 +356,7 @@ export function Flow({ columns, paths, format, heads, selected, onSelect }: {
             const showSub = p.h > 22 && (!narrow || last || first);
             return (
               <g key={nd.id} class={cls('flow-node', !on && 'dim')} style={{ animationDelay: `${0.15 + ni * 0.015}s` }}
-                onPointerEnter={(e) => e.pointerType === 'mouse' && setHover(nd.id)}
+                onPointerEnter={(e) => e.pointerType === 'mouse' && hoverTo(nd.id)}
                 onClick={() => onSelect(selected === nd.id ? null : nd.id)}>
                 <rect class="flow-hit" x={first ? 0 : p.x - 4} y={p.y - 3} width={first ? p.x + NW + 4 : last ? W - p.x + 4 : NW + 90} height={p.h + 6} fill="transparent" />
                 <rect x={p.x} y={p.y} width={NW} height={p.h} rx={2} fill={inkFill(nd.ink)} opacity={active && !lh ? 0.5 : 1} />

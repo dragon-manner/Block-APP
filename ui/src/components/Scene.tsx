@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 import { festivalOn, seasonOn, type FestivalId, type Season } from './season';
+import { live } from './weather';
 
 // A living landscape: sky for the time of day, sun or moon on its arc, drifting clouds, birds,
 // stars, and weather that means something (Grove: how the week went; Today: how today is going).
@@ -16,6 +17,12 @@ export type Sky = 'dawn' | 'day' | 'dusk' | 'night';
 export type Particle = 'rain' | 'snow' | 'fireflies' | 'petals' | 'leaves' | 'sparkles' | 'pollen' | 'drizzle' | 'wind' | 'lanterns' | 'colors' | 'confetti' | 'kites' | 'fireworks' | 'marigold';
 
 export function skyFor(d = new Date()): Sky {
+  // The real sunrise and sunset where you are, once live weather knows them.
+  const l = live.value;
+  if (l && l.sunrise && l.sunset && new Date(l.sunrise).toDateString() === d.toDateString()) {
+    const t = d.getTime(), m = 45 * 60 * 1000;
+    return t < l.sunrise - m ? 'night' : t < l.sunrise + m ? 'dawn' : t < l.sunset - m ? 'day' : t < l.sunset + m ? 'dusk' : 'night';
+  }
   const h = d.getHours() + d.getMinutes() / 60;
   return h < 5.5 ? 'night' : h < 7.5 ? 'dawn' : h < 17.5 ? 'day' : h < 19.5 ? 'dusk' : 'night';
 }
@@ -35,9 +42,11 @@ const HILLS: Record<Sky, [string, string]> = {
 
 let uid = 0;
 
-export function Scene({ sky, weather, width = 400, height = 240, children, label, birds = 2, particles, lite, rainbow, class: cl }: {
+export function Scene({ sky, weather, width = 400, height = 240, children, label, birds = 2, particles, lite, rainbow, class: cl, wind }: {
   sky: Sky; weather: Weather; width?: number; height?: number; children?: ComponentChildren; label: string; birds?: number;
   particles?: Particle[]; lite?: boolean; rainbow?: boolean; class?: string;
+  /** Real wind in km/h: trees bend further and faster as it rises (styles.css .sway). */
+  wind?: number;
 }) {
   const id = useMemo(() => `sc${++uid}`, []);
   const H = height, W = width, kx = W / 400;
@@ -69,7 +78,8 @@ export function Scene({ sky, weather, width = 400, height = 240, children, label
     return () => io.disconnect();
   }, []);
   return (
-    <div ref={box} class={`scene ${weather === 'windy' ? 'windy' : ''} ${cl ?? ''}`} role="img" aria-label={label}>
+    <div ref={box} class={`scene ${weather === 'windy' ? 'windy' : ''} ${cl ?? ''}`} role="img" aria-label={label}
+      style={wind !== undefined ? ({ '--amp': Math.min(3.2, 0.5 + wind / 16).toFixed(2), '--windk': Math.min(2.6, 0.75 + wind / 30).toFixed(2) } as any) : undefined}>
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMax slice" aria-hidden="true" style={{ '--span': `${W + 40}px` } as any}>
         <defs>
           <linearGradient id={`${id}-sky`} x1="0" y1="0" x2="0" y2="1">
