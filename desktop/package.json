@@ -1,7 +1,7 @@
 {
   "name": "keel-desktop",
   "private": true,
-  "version": "2.4.2",
+  "version": "2.5.0",
   "scripts": {
     "tauri": "tauri",
     "build": "tauri build",
