@@ -24,3 +24,4 @@ android/app/src/main/assets/ui/
 *.db
 *.db-wal
 *.db-shm
+android/.kotlin/
