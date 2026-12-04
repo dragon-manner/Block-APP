@@ -11,14 +11,14 @@ import androidx.compose.ui.graphics.Color
 // marks the reel counter only, and a figure gets its emphasis from size and weight, not from
 // colour.
 
-internal val Ink950 = Color(0xFF0E0F0C) // window background
-internal val Ink900 = Color(0xFF141512) // low container, nav bar
-internal val Ink850 = Color(0xFF1A1C17) // cards
-internal val Ink800 = Color(0xFF23261F) // raised: dialogs, chips, tracks
-internal val Ink700 = Color(0xFF2E322A) // outlines
-internal val Ink600 = Color(0xFF3C4137) // pressed / strong outline
+internal val Ink950 = Color(0xFF0B0E0C) // window background
+internal val Ink900 = Color(0xFF131814) // low container, nav bar
+internal val Ink850 = Color(0xFF1A201B) // cards
+internal val Ink800 = Color(0xFF252C26) // raised: dialogs, chips, tracks
+internal val Ink700 = Color(0xFF2F3830) // outlines
+internal val Ink600 = Color(0xFF3D473E) // pressed / strong outline
 
-internal val Bone = Color(0xFFF1F2EC)
+internal val Bone = Color(0xFFF0EDE4)
 internal val BoneMuted = Color(0xFF9A9D93)
 internal val BoneFaint = Color(0xFF666A60)
 

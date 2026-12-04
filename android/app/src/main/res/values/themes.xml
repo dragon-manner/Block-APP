@@ -5,8 +5,8 @@
          before the first Compose frame lands. Dark in both system modes because the Compose
          theme is dark-only (see ui/theme/Color.kt); Ink950 there. -->
     <style name="Theme.BlockApp" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0E0F0C</item>
-        <item name="android:statusBarColor">#0E0F0C</item>
-        <item name="android:navigationBarColor">#141512</item>
+        <item name="android:windowBackground">#0B0E0C</item>
+        <item name="android:statusBarColor">#0B0E0C</item>
+        <item name="android:navigationBarColor">#0B0E0C</item>
     </style>
 </resources>

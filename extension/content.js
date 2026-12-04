@@ -88,12 +88,12 @@
     root.innerHTML = `
       <style>
         :host { all: initial; }
-        .w { position: fixed; inset: 0; z-index: 2147483647; background: #0E0F0C; color: #F1F2EC; display: grid; place-items: center; text-align: center; font-family: Manrope, system-ui, sans-serif; }
+        .w { position: fixed; inset: 0; z-index: 2147483647; background: #0B0E0C; color: #F0EDE4; display: grid; place-items: center; text-align: center; font-family: Manrope, system-ui, sans-serif; }
         .c { max-width: 520px; padding: 24px; }
-        .m { width: 64px; height: 64px; border-radius: 20px; background: ${ember ? '#FF7A3D' : '#C6F432'}; color: ${ember ? '#0E0F0C' : '#141A00'}; display: grid; place-items: center; font: 800 34px system-ui; margin: 0 auto 24px; }
+        .m { width: 64px; height: 64px; border-radius: 20px; background: ${ember ? '#FF7A3D' : '#C2DE5B'}; color: ${ember ? '#0B0E0C' : '#141A00'}; display: grid; place-items: center; font: 800 34px system-ui; margin: 0 auto 24px; }
         h1 { font: 700 34px/1.15 system-ui, sans-serif; margin: 0 0 10px; }
         p { color: #9A9D93; font-size: 17px; line-height: 1.5; margin: 0 0 22px; }
-        button { font: 700 15px system-ui; border: 0; border-radius: 14px; padding: 13px 22px; background: #23261F; color: #F1F2EC; cursor: pointer; }
+        button { font: 700 15px system-ui; border: 0; border-radius: 14px; padding: 13px 22px; background: #23261F; color: #F0EDE4; cursor: pointer; }
         small { display: block; color: #666A60; margin-top: 22px; font-size: 13px; }
       </style>
       <div class="w"><div class="c">

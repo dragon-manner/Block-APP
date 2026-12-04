@@ -21,7 +21,7 @@ enum class AccentColor(
     val ink: Color,
     val wash: Color,
 ) {
-    LIME("lime", "Lime", Color(0xFFC6F432), Color(0xFF141A00), Color(0xFF263015)),
+    LIME("lime", "Lime", Color(0xFFC2DE5B), Color(0xFF141A00), Color(0xFF1F2914)),
 }
 
 /**

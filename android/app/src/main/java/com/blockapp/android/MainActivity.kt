@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
         val view = WebView(this)
-        view.setBackgroundColor(Color.parseColor("#0E0F0C"))
+        view.setBackgroundColor(Color.parseColor("#0B0E0C"))
         view.settings.javaScriptEnabled = true
         view.settings.domStorageEnabled = true
         view.settings.allowFileAccess = false

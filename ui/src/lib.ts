@@ -117,7 +117,7 @@ export type Ink = { color: string; hatch: boolean; slot: number; text: string };
 const CAT_ORDER = ['social', 'video', 'games', 'news', 'shopping', 'messaging', 'work', 'browsing', 'system', 'other'];
 const CAT_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263', '#A2A5AF', '#5F626C'];
 export const INKS = CAT_COLORS;
-const DEVICE_COLORS = ['#7DD3FC', '#FDBA74', '#C4B5FD', '#86EFAC', '#FDA4AF', '#FDE68A'];
+const DEVICE_COLORS = ['#8EBDBF', '#E6AD80', '#B3A8DE', '#9FD3A6', '#DE9FA8', '#E0CD8C'];
 
 export function catInk(id: string): Ink {
   let i = CAT_ORDER.indexOf(id);

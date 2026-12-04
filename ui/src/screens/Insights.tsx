@@ -1,6 +1,6 @@
 import { Fragment, createContext } from 'preact';
 import { bridge, haptic } from '../bridge';
-import { useContext, useEffect, useMemo, useState } from 'preact/hooks';
+import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, apiCached, catalog, deviceNames, state } from '../api';
 import { go } from '../nav';
 import { Bars, Button, Count, Empty, Icon, Legend, PageHead, Panel, Seg, Sheet, Split } from '../components/ui';
@@ -311,7 +311,24 @@ function ConnectGrid({ apps }: { apps: UsageRow[] }) {
   const cats = Object.keys(catTot).sort((a, b) => catTot[b] - catTot[a]);
   const max = Math.max(1, ...Object.values(cell));
   const total = Object.values(devTot).reduce((s, v) => s + v, 0) || 1;
-  const short = (n: string) => (n.length > 12 ? n.slice(0, 11) + '…' : n);
+  // A phone column is ~60px: cut to 11 characters, "Google Pixel 8a" and "Samsung SM-X710" both
+  // read as "Googl…"/"Sams…". The maker adds nothing the dot doesn't, so it goes, and the rest
+  // wraps onto two lines (CSS) instead of being cut.
+  const short = (n: string) => {
+    const s = n.replace(/^(google|samsung|galaxy|oneplus|xiaomi|redmi|motorola|nothing|realme|oppo|vivo)\s+/i, '');
+    return s.length > 20 ? s.slice(0, 19) + '…' : s;
+  };
+  const detail = useRef<HTMLDivElement>(null);
+  // The apps for a tapped square open under the whole grid, which on a phone is a screen away
+  // from a square in the top rows: the tap looked like it did nothing. Bring them into view.
+  useEffect(() => {
+    const el = detail.current;
+    if (!sel || !el) return;
+    const r = el.getBoundingClientRect();
+    // Its top lands a little under mid-screen: the tapped square stays in sight above it, and the
+    // floating tab bar can't cover it (block: 'nearest' parked it right behind the bar).
+    if (r.top > innerHeight * 0.6 || r.bottom < 0) scrollBy({ top: r.top - innerHeight * 0.42, behavior: 'smooth' });
+  }, [sel]);
   const rows = sel ? apps
     .filter((a) => (!sel.c || targetInfo(a.target, a.name).category === sel.c))
     .map((a) => ({ a, v: sel.d ? a.byDevice[sel.d] ?? 0 : Object.values(a.byDevice).reduce((s, x) => s + x, 0) }))
@@ -323,10 +340,10 @@ function ConnectGrid({ apps }: { apps: UsageRow[] }) {
   };
   return (
     <div>
-      <div class="cgrid" style={{ '--cols': devs.length } as any}>
+      <div class={cls('cgrid', devs.length >= 5 && 'dense')} style={{ '--cols': devs.length } as any}>
         <span />
         {devs.map((d) => (
-          <button key={d} class={cls('cg-head', sel?.d === d && !sel.c && 'on')} onClick={() => tap({ d })}>
+          <button key={d} class={cls('cg-head', sel?.d === d && !sel.c && 'on')} title={deviceNames.value[d] ?? 'Device'} onClick={() => tap({ d })}>
             <i style={{ background: deviceFill(d) }} />
             <span>{short(deviceNames.value[d] ?? 'Device')}</span>
             <b>{dur(devTot[d])}</b>
@@ -334,8 +351,7 @@ function ConnectGrid({ apps }: { apps: UsageRow[] }) {
         ))}
         {cats.map((c) => (
           <Fragment key={c}>
-            <button class={cls('cg-row', sel?.c === c && !sel.d && 'on')} onClick={() => tap({ c })}>
-              <i style={{ background: catInk(c).color }} />
+            <button class={cls('cg-row', sel?.c === c && !sel.d && 'on')} style={{ '--c': catInk(c).color } as any} title={categoryName(c)} onClick={() => tap({ c })}>
               <span>{categoryName(c)}</span>
               <b>{dur(catTot[c])}</b>
             </button>
@@ -354,7 +370,7 @@ function ConnectGrid({ apps }: { apps: UsageRow[] }) {
         ))}
       </div>
       {sel && (
-        <div class="flow-detail" key={(sel.c ?? '') + (sel.d ?? '')}>
+        <div class="flow-detail cg-detail" ref={detail} key={(sel.c ?? '') + (sel.d ?? '')}>
           <div>
             <h4>{sel.c && sel.d ? 'Category on this device' : sel.c ? 'Category' : 'Device'}</h4>
             <b style={{ fontSize: 17 }}>{[sel.c && categoryName(sel.c), sel.d && (deviceNames.value[sel.d] ?? 'Device')].filter(Boolean).join(' on ')}</b>
@@ -835,9 +851,11 @@ function PeriodView({ days, onPickDay }: { days: number; onPickDay: (d: string) 
             <Bars bars={list.map((d) => [['f', d.focusMin, 'var(--good)']] as [string, number, string][])} labels={list.map(label)} height={90} onPick={(i) => onPickDay(list[i].date)} format={(v) => `${v} min`} goal={state.value!.rules.dailyFocusGoal || undefined} />
           </div>
         </Panel>
-        <Panel title="Reels per day">
+        {/* An empty chart is a screen of scrolling on a phone for nothing: no reels and no limit
+            this period, no panel. */}
+        {(list.some((d) => d.reels > 0) || state.value!.enforce.reels.base != null) && <Panel title="Reels per day">
           <Bars bars={list.map((d) => [['r', d.reels, d.reelLimit !== null && d.reels > d.reelLimit ? 'var(--bad)' : 'var(--ember)']] as [string, number, string][])} labels={list.map(label)} height={160} onPick={(i) => onPickDay(list[i].date)} format={(v) => `${v} reels`} goal={state.value!.enforce.reels.base ?? undefined} />
-        </Panel>
+        </Panel>}
       </div>
       <div class="grid-2">
         <Panel title="Top apps & sites" action={prevFull ? <span class="muted small">▲▼ vs the {days === 7 ? 'week' : 'month'} before</span> : undefined}><AppTable apps={data.apps.slice(0, 14)} total={total} before={prevFull ? prevApps : undefined} /></Panel>

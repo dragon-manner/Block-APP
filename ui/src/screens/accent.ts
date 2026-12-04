@@ -5,7 +5,7 @@ import { bridge } from '../bridge';
 // moves with each default change ('look', 'accent', now 'theme3'): applyAccent saves whatever
 // is applied, so an old key can't tell a chosen theme from an old default.
 export const ACCENTS = [
-  { id: 'lime', name: 'Lime', main: '#C6F432', ink: '#141A00', wash: '#232B14', level: 1 },
+  { id: 'lime', name: 'Lime', main: '#C2DE5B', ink: '#141A00', wash: '#1F2914', level: 1 },
   { id: 'marigold', name: 'Marigold', main: '#F0B43C', ink: '#1B1300', wash: '#2A2213', level: 1 },
   { id: 'paper', name: 'Paper', main: '#ECEAE4', ink: '#0E0E0D', wash: '#262522', level: 2 },
   { id: 'mint', name: 'Mint', main: '#5CE6B0', ink: '#00281A', wash: '#14291F', level: 4 },

@@ -52,7 +52,7 @@ export function TaskRow({ t, compact }: { t: Task; compact?: boolean }) {
       ) : (
         <button class="check" onClick={toggle} aria-label={t.status === 'done' ? 'Mark not done' : 'Mark done'}>
           {t.status === 'done' && <Icon name="check" size={16} />}
-          {burst > 0 && <span class="confetti" key={burst} aria-hidden="true">{Array.from({ length: 10 }, (_, i) => <i key={i} style={{ '--a': `${i * 36}deg`, '--c': ['#FFB547', '#5BE3A6', '#A78BFA', '#60A5FA', '#FB7185'][i % 5] } as any} />)}</span>}
+          {burst > 0 && <span class="confetti" key={burst} aria-hidden="true">{Array.from({ length: 10 }, (_, i) => <i key={i} style={{ '--a': `${i * 36}deg`, '--c': ['#E6B45E', '#9CCB7E', '#B3A1DB', '#8DB3D3', '#E2907F'][i % 5] } as any} />)}</span>}
         </button>
       )}
       <div class="grow">
@@ -318,7 +318,7 @@ function ExamsPanel({ exams, onEdit }: { exams: Task[]; onEdit: (t: Task) => voi
               <span class="grow" style={{ minWidth: 0 }}>
                 <b>{t.title}</b>
                 <span class="muted small block">{when(t.due)}{p ? ` · ${p.perDay} min a day to be ready` : ''}</span>
-                <div class="meter mt-s"><div class="meter-fill" style={{ width: `${Math.min(100, (t.focusMin / Math.max(1, need)) * 100)}%`, background: '#FCC94D' }} /></div>
+                <div class="meter mt-s"><div class="meter-fill" style={{ width: `${Math.min(100, (t.focusMin / Math.max(1, need)) * 100)}%`, background: '#E2BE62' }} /></div>
                 <span class="muted small">{Math.round(t.focusMin / 6) / 10} of {Math.round(need / 6) / 10} hours studied</span>
               </span>
             </button>

@@ -23,14 +23,14 @@ import './styles.css';
 
 // Each page's hue (main[data-route] in styles.css): the nav icon wears it when active.
 const routes: { id: Route; label: string; icon: string; desc: string; hue: string; primary?: boolean }[] = [
-  { id: 'today', label: 'Today', icon: 'today', desc: '', hue: '#FFB547', primary: true },
-  { id: 'focus', label: 'Focus', icon: 'focus', desc: '', hue: '#5BE3A6', primary: true },
-  { id: 'tasks', label: 'Tasks', icon: 'tasks', desc: '', hue: '#A78BFA', primary: true },
-  { id: 'insights', label: 'Insights', icon: 'insights', desc: '', hue: '#60A5FA', primary: true },
-  { id: 'grove', label: 'Grove', icon: 'grove', desc: 'Your forest, week by week', hue: '#34D399' },
-  { id: 'rewards', label: 'Rewards', icon: 'rewards', desc: 'Trophies, quests, free time', hue: '#FCC94D' },
-  { id: 'limits', label: 'Limits', icon: 'limits', desc: 'Reels, app limits, quiet hours', hue: '#FB7185' },
-  { id: 'devices', label: 'Devices', icon: 'devices', desc: 'This device, the rest, your account', hue: '#7DD3FC' },
+  { id: 'today', label: 'Today', icon: 'today', desc: '', hue: '#E6B45E', primary: true },
+  { id: 'focus', label: 'Focus', icon: 'focus', desc: '', hue: '#9CCB7E', primary: true },
+  { id: 'tasks', label: 'Tasks', icon: 'tasks', desc: '', hue: '#B3A1DB', primary: true },
+  { id: 'insights', label: 'Insights', icon: 'insights', desc: '', hue: '#8DB3D3', primary: true },
+  { id: 'grove', label: 'Grove', icon: 'grove', desc: 'Your forest, week by week', hue: '#6FC09A' },
+  { id: 'rewards', label: 'Rewards', icon: 'rewards', desc: 'Trophies, quests, free time', hue: '#E2BE62' },
+  { id: 'limits', label: 'Limits', icon: 'limits', desc: 'Reels, app limits, quiet hours', hue: '#E2907F' },
+  { id: 'devices', label: 'Devices', icon: 'devices', desc: 'This device, the rest, your account', hue: '#8EBDBF' },
 ];
 
 function Screen() {

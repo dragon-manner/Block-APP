@@ -20,9 +20,12 @@ Single-user personal tool: no test suite. Verification is manual (see "Verifying
   WebSocket push (`coder/websocket`), HTTPS via `autocert`. Runs on a 1GB VPS; keep it lean.
   `embed/` holds copies of the built UI and catalog (`make sync`).
 - `ui/` — the one UI (Preact + TS + Vite), used by the web dashboard, the desktop app and the
-  Android WebView. Platform differences go through `src/bridge.ts` only. Look: warm
-  graphite surfaces, warm white text, hairline borders, small radii and one accent (`--lime`, kept
-  as the variable name; default Marigold, earned themes swap it), the validated dataviz palette
+  Android WebView. Platform differences go through `src/bridge.ts` only. Look: forest-ink
+  surfaces (near-black with a faint green cast, never navy: the ink-blue look plus Tailwind page
+  hues read as generated), warm white text, hairline borders, rounded panels and pills, flat hero
+  cards edged in their colour (no gradient glows), one accent (`--lime`, kept as the variable name;
+  default a soft leaf Lime, earned themes swap it; selected chips are a tint, not a solid fill),
+  muted earthy page hues in the navigation, the validated dataviz palette
   for categories (`lib.ts` `catInk`, fixed slot per category; System and Other are greys) and soft
   tints for devices. Never use `vh`: the Android WebView measures `100vh` as 0 (the More sheet
   collapsed to its padding); heights come from `--app-h`, set from `innerHeight` in `main.tsx`.
@@ -466,7 +469,9 @@ headings (`DisplayFamily` at a display optical size, `HeadingFamily` at a text o
 Manrope for everything read. Keep tracking near zero on Bricolage; the platform sans's tight
 negative tracking ran its letters together. No downloadable-fonts provider (invariant 8).
 
-**UI look.** Dark-only on purpose (`ui/theme/Color.kt`): neutral graphite surfaces (`Ink*`),
+**UI look.** Dark-only on purpose (`ui/theme/Color.kt`): forest-ink surfaces (`Ink*`) matching
+the web UI's `--bg`/`--surface*`; the window, status bar and nav bar are the WebView's `--bg`, so
+the system bars don't show as different-coloured strips above and below the app,
 text in `Bone*`, Lime (`primary`, with `LimeInk` on it) for anything the user does, and Ember
 orange (`tertiary`) for the reel counter only. **No gradients and no glows**: the indigo and
 violet-to-coral look before this one read as generated, so emphasis comes from size and weight.

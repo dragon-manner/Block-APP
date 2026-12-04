@@ -12,11 +12,11 @@ import { plural } from '../lib';
 
 const MOOD: Record<string, { label: string; color: string; icon: string }> = {
   locked: { label: 'Locked down', color: '#FF7A3D', icon: 'lock' },
-  focusing: { label: 'Growing', color: '#5EE08F', icon: 'grove' },
-  behind: { label: 'Behind pace', color: '#FFB547', icon: 'bolt' },
-  onTrack: { label: 'On track', color: '#C6F432', icon: 'target' },
-  ahead: { label: 'Ahead', color: '#5EE08F', icon: 'trend' },
-  done: { label: 'Goal done', color: '#5EE08F', icon: 'check' },
+  focusing: { label: 'Growing', color: '#86CF8F', icon: 'grove' },
+  behind: { label: 'Behind pace', color: '#E6B45E', icon: 'bolt' },
+  onTrack: { label: 'On track', color: '#C2DE5B', icon: 'target' },
+  ahead: { label: 'Ahead', color: '#86CF8F', icon: 'trend' },
+  done: { label: 'Goal done', color: '#86CF8F', icon: 'check' },
   rest: { label: 'Rest', color: '#8FB3C9', icon: 'coffee' },
 };
 
