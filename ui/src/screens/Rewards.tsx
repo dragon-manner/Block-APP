@@ -28,7 +28,7 @@ function describe(e: Entry) {
     case 'snooze': return `Moved a deadline: ${ref.title}`;
     case 'clean-day': return 'A clean day';
     case 'streak': return `${ref.days}-day streak bonus`;
-    case 'welcome': return 'Welcome to Keel';
+    case 'welcome': return 'Welcome to Canopy';
     case 'break': return `Took a ${ref.minutes}-minute break`;
     case 'coach-ok': return `Checkpoint met (${e.ref.split('@')[1] ?? ''})`;
     case 'coach-miss': return `Checkpoint missed (${e.ref.split('@')[1] ?? ''})`;

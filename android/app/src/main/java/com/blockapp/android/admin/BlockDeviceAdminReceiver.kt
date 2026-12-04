@@ -56,12 +56,12 @@ class BlockDeviceAdminReceiver : DeviceAdminReceiver() {
         }
 
         return if (locked) {
-            "A focus round or lockdown is running. Keel can't be removed until it ends. " +
+            "A focus round or lockdown is running. Canopy can't be removed until it ends. " +
                 "Turning Device Admin off now doesn't end it: the app keeps guarding " +
                 "Accessibility and uninstall until it's over."
         } else {
-            "This turns off Keel's protection. To remove the app, use Settings → Remove " +
-                "protection inside Keel instead."
+            "This turns off Canopy's protection. To remove the app, use Settings → Remove " +
+                "protection inside Canopy instead."
         }
     }
 
@@ -78,7 +78,7 @@ class BlockDeviceAdminReceiver : DeviceAdminReceiver() {
         runCatching {
             Toast.makeText(
                 context,
-                "Device Admin was removed. Open Keel to turn it back on.",
+                "Device Admin was removed. Open Canopy to turn it back on.",
                 Toast.LENGTH_LONG,
             ).show()
             context.startActivity(

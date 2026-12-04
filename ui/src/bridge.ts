@@ -104,7 +104,7 @@ function webBridge(): Bridge {
 export const bridge: Bridge = window.KeelAndroid ? androidBridge() : window.__TAURI__ ? tauriBridge() : webBridge();
 
 /** Whether the page is really out of sight. In the desktop app the window is destroyed or
- *  hidden by Keel itself, and WebView2 on Windows could report a shown window as hidden, which
+ *  hidden by Canopy itself, and WebView2 on Windows could report a shown window as hidden, which
  *  paused every clock and animation; there the window is trusted to be visible while it exists. */
 export function pageHidden() {
   return bridge.kind === 'desktop' ? false : document.hidden;
@@ -112,7 +112,7 @@ export function pageHidden() {
 
 /** Motion: 'on' (default), 'off', or 'system' (follow the OS's reduce-motion switch). Windows
  *  ships with "Animation effects" off on many PCs, and following it silently stopped every
- *  animation in Keel, so the app's own switch decides unless set to follow the system. */
+ *  animation in Canopy, so the app's own switch decides unless set to follow the system. */
 export function motionReduced() {
   const m = bridge.pref('motion') || 'on';
   return m === 'off' || (m === 'system' && matchMedia('(prefers-reduced-motion: reduce)').matches);

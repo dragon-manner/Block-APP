@@ -653,8 +653,8 @@ func (s *Server) nudge(u *User, f *FocusState) *Nudge {
 	}
 	if now >= m.ts+warnAgainMs {
 		return &Nudge{ID: "last:" + m.ref, Level: 2, At: at, Title: "Last warning",
-			Body: fmt.Sprintf("%s and nothing's started. At %s Keel starts %d minutes of strict focus for you.", verb, clockAt(at), m.mins)}
+			Body: fmt.Sprintf("%s and nothing's started. At %s Canopy starts %d minutes of strict focus for you.", verb, clockAt(at), m.mins)}
 	}
 	return &Nudge{ID: "miss:" + m.ref, Level: 1, At: at, Title: "Warning: you need to focus",
-		Body: fmt.Sprintf("%s. Start %d minutes now. If nothing's started by %s, Keel starts it for you.", verb, m.mins, clockAt(at))}
+		Body: fmt.Sprintf("%s. Start %d minutes now. If nothing's started by %s, Canopy starts it for you.", verb, m.mins, clockAt(at))}
 }

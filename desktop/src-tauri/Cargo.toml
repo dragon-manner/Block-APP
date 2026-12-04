@@ -1,7 +1,7 @@
 [package]
 name = "keel"
 version = "2.5.1"
-description = "Keel: screen time, limits and focus across every device"
+description = "Canopy: screen time, limits and focus across every device"
 edition = "2021"
 
 [lib]

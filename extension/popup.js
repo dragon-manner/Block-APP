@@ -1,4 +1,4 @@
-// The popup: what Keel is doing in this browser right now, and anything that leaves a gap.
+// The popup: what Canopy is doing in this browser right now, and anything that leaves a gap.
 
 // chrome.* first: Firefox has it too, with callbacks, while its browser.* ignores a callback and a
 // call waiting on one never returns.
@@ -28,20 +28,20 @@ function render(s, domain) {
   const p = s && s.policy;
   if (!s || (!s.ok && !p)) {
     const add = card();
-    add('div', 'Keel desktop is not running', 'bad');
-    add('div', 'Nothing is counted or blocked in this browser until it is. Start Keel on this computer.', 'muted');
+    add('div', 'Canopy desktop is not running', 'bad');
+    add('div', 'Nothing is counted or blocked in this browser until it is. Start Canopy on this computer.', 'muted');
     return;
   }
   if (s.fromCache) {
     const add = card();
-    add('div', 'Keel desktop is not running', 'bad');
+    add('div', 'Canopy desktop is not running', 'bad');
     add('div', 'Today\'s blocks still hold from the last check, but nothing is counted until it\'s back.', 'muted');
   }
   const d = s.data || {};
   if (!(d.signedIn ?? p?.signedIn)) {
     const add = card();
     add('div', 'Signed out', 'bad');
-    add('div', 'Open Keel on this computer and sign in.', 'muted');
+    add('div', 'Open Canopy on this computer and sign in.', 'muted');
     return;
   }
 
@@ -88,7 +88,7 @@ function render(s, domain) {
   if (s.incognitoAllowed === false) {
     const add = card();
     add('div', 'Private windows aren\'t covered', 'bad');
-    add('div', `Turn on "Allow in ${s.browser === 'Edge' ? 'InPrivate' : s.browser === 'Firefox' ? 'private windows' : 'Incognito'}" for Keel in the browser's extension settings, or a private window counts and blocks nothing.`, 'muted');
+    add('div', `Turn on "Allow in ${s.browser === 'Edge' ? 'InPrivate' : s.browser === 'Firefox' ? 'private windows' : 'Incognito'}" for Canopy in the browser's extension settings, or a private window counts and blocks nothing.`, 'muted');
   }
 }
 

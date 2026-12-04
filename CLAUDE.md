@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-**Keel** (2.x; the repo is still Block-APP): one account across an Android phone, Linux/Windows
+**Canopy** (2.x, called Keel until 2.6; the repo is still Block-APP): one account across an Android phone, Linux/Windows
 computers and their browsers. Every device reports screen time to a small self-hosted server and
 enforces one synced rule set: a shared daily reel limit, per-target time limits sharing one
 budget across devices, quiet hours, focus/Pomodoro sessions started from anywhere, and tasks whose
@@ -13,6 +13,17 @@ Coins/XP/streaks reward the opposite. 1.x was a phone-only timed app locker with
 keys; locks and keys are gone.
 
 Single-user personal tool: no test suite. Verification is manual (see "Verifying a change").
+
+**Brand.** The name shown everywhere is Canopy; the mark is a round crown with its branches cut
+out and the trunk solid below it, one evenodd path in `shared/brand/` (`canopy-icon.svg` with the
+ink tile, `canopy-mark.svg` in currentColor), reused verbatim by `ui/src/components/BrandMark.tsx`,
+the favicon, the Android adaptive foreground and monochrome vectors, the desktop icon set
+(`npx tauri icon` from `desktop/src-tauri/icons/source.png`), the extension icons and the walls.
+**Every machine-facing name stays `keel`**, because renaming one breaks an installed device: the
+Android package, the desktop identifier `app.keel.desktop` and binary (`mainBinaryName: keel`;
+the engine also skips its own window by that name), the native host `app.keel.bridge`, the
+`X-Keel-Ext` header, the extension `key`/ID, `keel.*` storage and pref keys, data dirs, the
+`keel-server` binary and unit, and the `KeelSync`/`KeelBridge`/`window.KeelAndroid` identifiers.
 
 ## Project layout
 

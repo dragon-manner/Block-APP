@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Keel",
+  "name": "Canopy",
   "version": "2.1.0",
-  "description": "Counts screen time and reels and blocks sites for Keel, against the same limits as your phone.",
+  "description": "Counts screen time and reels and blocks sites for Canopy, against the same limits as your phone.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwLcvqs2dpotAtmPwB0HK+Y4BClQHRoJjgtkGTko41pO0wIu07N43ytRxKkyPnqteEE0elQhliqh4ENGv23mY1rhhOML+tsPr9+Iu9oipKk4B+fCj4efyVFvCQndmr0W0TpNZAwUuBEgLmrrW2itjouapHT1OdeGYiuBhZKyyh/Z6GcK2a635ilvGAQEPqvGzkZrxeguXr+hLSV93x/UN4s7QuYxBzTqpHDCjeJoF9eutODRdlzVzfwFWSXyeL/cgMWSANgP/UWNzAmbZvL+J1GLtV1qgyQBkvKyWz8mNn0eKmL6WeVneBwavSXBUH4+9ZEYluhNwf0YhtBHOx8GcQQIDAQAB",
   "icons": {
     "16": "icons/icon16.png",
@@ -52,7 +52,7 @@
     }
   ],
   "action": {
-    "default_title": "Keel",
+    "default_title": "Canopy",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon16.png",

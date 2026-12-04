@@ -1,7 +1,7 @@
 import { bridge } from '../bridge';
 
 // Themes are earned by level and only swap the accent (--lime): primary buttons, chips, meters.
-// Lime is the default again. Cosmetic only: no reward in Keel may loosen a limit. The pref key
+// Lime is the default again. Cosmetic only: no reward in Canopy may loosen a limit. The pref key
 // moves with each default change ('look', 'accent', now 'theme3'): applyAccent saves whatever
 // is applied, so an old key can't tell a chosen theme from an old default.
 export const ACCENTS = [

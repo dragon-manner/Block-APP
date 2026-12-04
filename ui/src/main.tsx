@@ -1,4 +1,5 @@
 import { render } from 'preact';
+import { BrandMark } from './components/BrandMark';
 import { useEffect, useState } from 'preact/hooks';
 import { boot, booted, connect, link, refresh, say, session, signOut, state, toast } from './api';
 import { bridge, haptic, motionReduced, pageHidden } from './bridge';
@@ -110,8 +111,8 @@ function Shell() {
     <div class={cls('shell', bridge.kind === 'android' && 'is-android')}>
       <aside class="side">
         <div class="brand">
-          <span class="brand-mark">K</span>
-          <span>Keel</span>
+          <span class="brand-mark"><BrandMark /></span>
+          <span>Canopy</span>
         </div>
         <nav>
           {routes.map((r) => (
@@ -177,12 +178,12 @@ function Shell() {
 /** Signed in, but the first load failed. Limits still hold on the device; this only says so. */
 function Unreachable() {
   const [busy, setBusy] = useState(false);
-  if (link.value !== 'offline') return <div class="splash"><span class="brand-mark big pulse">K</span></div>;
+  if (link.value !== 'offline') return <div class="splash"><span class="brand-mark big pulse"><BrandMark /></span></div>;
   return (
     <div class="splash">
       <div class="unreachable">
-        <span class="brand-mark big">K</span>
-        <h2>Can't reach your Keel server</h2>
+        <span class="brand-mark big"><BrandMark /></span>
+        <h2>Can't reach your Canopy server</h2>
         <p class="muted">{session.value?.server.replace(/^https?:\/\//, '')} isn't answering. This device keeps enforcing the limits it last received.</p>
         <button class="btn btn-primary" disabled={busy} onClick={async () => { setBusy(true); await refresh(); connect(); setBusy(false); }}>{busy ? 'Trying…' : 'Try again'}</button>
         <button class="btn btn-quiet" onClick={() => signOut(false)}>Sign out</button>
@@ -207,7 +208,7 @@ function App() {
   const t = toast.value;
   return (
     <>
-      {!booted.value ? <div class="splash"><span class="brand-mark big">K</span></div> : session.value && state.value ? <Shell /> : session.value ? <Unreachable /> : <Login />}
+      {!booted.value ? <div class="splash"><span class="brand-mark big"><BrandMark /></span></div> : session.value && state.value ? <Shell /> : session.value ? <Unreachable /> : <Login />}
       <HatchDefs />
       {t && <div key={t.id} class={cls('toast', 'toast-' + t.tone)} role="status">{t.text}</div>}
     </>

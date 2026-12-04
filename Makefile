@@ -1,4 +1,4 @@
-# Keel monorepo. `make` builds the UI, embeds it and the catalog into the server, and builds the
+# Canopy monorepo. `make` builds the UI, embeds it and the catalog into the server, and builds the
 # server for this machine and for the VPS (linux/amd64, static).
 SERVER_BIN ?= dist/keel-server
 

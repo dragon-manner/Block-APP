@@ -1,4 +1,4 @@
-// Keel extension background. The desktop app owns every count, limit and sync, so the browser
+// Canopy extension background. The desktop app owns every count, limit and sync, so the browser
 // can't disagree with the phone; this worker relays what the tabs see to it and enforces the
 // answer at three levels:
 //
@@ -12,7 +12,7 @@
 // 3. A cached copy of the last policy, so quitting or restarting the desktop app doesn't open
 //    everything up. It holds for the rest of the day it was issued, focus blocks until they end.
 //
-// The way in is native messaging (host "app.keel.bridge", a relay mode of the Keel binary).
+// The way in is native messaging (host "app.keel.bridge", a relay mode of the Canopy binary).
 // Chromium 14x+ blocks an extension worker's fetch to 127.0.0.1 behind a Local Network Access
 // permission it has no way to ask for, so the direct fetch below is only a fallback for
 // browsers that still allow it. The port is kept open: a connected native port also keeps the
@@ -77,7 +77,7 @@ function viaNative(path, body) {
     }, 4000);
     waiting.set(id, (m) => {
       clearTimeout(timer);
-      resolve(m.ok ? m.data : m.error === 'Keel desktop is not running' ? { __down: true } : null);
+      resolve(m.ok ? m.data : /desktop is not running/.test(m.error || '') ? { __down: true } : null);
     });
     try {
       p.postMessage({ id, path, body });
@@ -115,7 +115,7 @@ async function bridge(path, payload) {
     last = { ok: true, at: Date.now(), data, via };
     return data;
   }
-  // Keel isn't running (or can't be reached): the cached policy is all that's enforced.
+  // Canopy isn't running (or can't be reached): the cached policy is all that's enforced.
   last = { ok: false, at: Date.now(), data: null, via, nativeBroken };
   return null;
 }
@@ -267,7 +267,7 @@ async function applyRules() {
     await dnr.updateDynamicRules({ removeRuleIds: old.map((r) => r.id), addRules: rules });
     appliedKey = key;
   } catch (e) {
-    console.warn('Keel: rules not applied', e);
+    console.warn('Canopy: rules not applied', e);
   }
   await pushToTabs();
 }
@@ -312,19 +312,19 @@ function setBadge() {
   if (!policy) {
     a.setBadgeText({ text: '!' });
     a.setBadgeBackgroundColor({ color: '#E9825A' });
-    a.setTitle?.({ title: 'Keel: the desktop app isn\'t running, so nothing is counted or blocked' });
+    a.setTitle?.({ title: 'Canopy: the desktop app isn\'t running, so nothing is counted or blocked' });
     return;
   }
   if (fromCache) {
     a.setBadgeText({ text: '!' });
     a.setBadgeBackgroundColor({ color: '#E9825A' });
-    a.setTitle?.({ title: 'Keel: the desktop app isn\'t running. Today\'s blocks still hold.' });
+    a.setTitle?.({ title: 'Canopy: the desktop app isn\'t running. Today\'s blocks still hold.' });
     return;
   }
   const r = policy.reels || {};
   a.setBadgeText({ text: r.remaining == null ? '' : String(r.remaining) });
   a.setBadgeBackgroundColor({ color: r.allowed ? '#2F3830' : '#E9825A' });
-  a.setTitle?.({ title: policy.blocked.length ? `Keel: ${policy.blocked.length} blocked right now` : 'Keel' });
+  a.setTitle?.({ title: policy.blocked.length ? `Canopy: ${policy.blocked.length} blocked right now` : 'Canopy' });
 }
 
 // ---- Messages from tabs and the popup ---------------------------------------------------------

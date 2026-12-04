@@ -1,4 +1,4 @@
-name: Build Keel
+name: Build Canopy
 
 # Every push builds everything; a tag like v2.0.0 also publishes a GitHub release with the
 # desktop installers (Linux + Windows), the Android APK, the server and the browser extension.

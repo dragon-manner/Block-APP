@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 V="${1:?usage: deploy/release.sh <version, e.g. 2.1.0> [notes]}"
-NOTES="${2:-Keel $V}"
+NOTES="${2:-Canopy $V}"
 [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "The version must look like 2.1.0"; exit 1; }
 if ! git diff --quiet || ! git diff --cached --quiet; then
   echo "Commit your changes first: a release is cut from a commit."
@@ -39,6 +39,6 @@ cp android/app/build/outputs/apk/release/app-release.apk "dist/keel-android-$V.a
 git commit -qam "Release $V"
 git tag "v$V"
 git push -q origin HEAD "v$V"
-gh release create "v$V" "dist/keel-android-$V.apk" --verify-tag --title "Keel $V" --notes "$NOTES"
+gh release create "v$V" "dist/keel-android-$V.apk" --verify-tag --title "Canopy $V" --notes "$NOTES"
 echo
 echo "Released v$V. Phones offer it within 6 hours, or now from Devices → Check for updates."

@@ -578,7 +578,7 @@ function AppDetail({ target, name, days, apps, onOpen }: { target: string; name:
       <Trend points={d.days.map((x) => x.seconds)} labels={d.days.map((x, i) => (span <= 7 ? dateLabel(x.date).split(' ')[0] : i % 5 === 0 ? String(Number(x.date.slice(8))) : ''))} titles={d.days.map((x) => dateLabel(x.date, 'long'))} breakdown={d.days.map((x) => Object.entries(x.byDevice).map(([dev, v]) => ({ key: dev, value: v, color: deviceFill(dev), name: deviceNames.value[dev] ?? 'Device' })))} height={150} format={(v) => dur(v, true)} goal={d.limit ? d.limit * 60 : undefined} color={color} />
       {devs.length > 0 && <Legend items={devs.map(([id, v]) => ({ color: deviceFill(id), label: <>{deviceNames.value[id] ?? 'Removed device'} <b>{dur(v)}</b></> }))} />}
       {browser && (
-        <p class="muted small">This is browser time Keel couldn't put a name on: new tabs, settings, a browser without the extension, or the extension switched off. Named sites are listed on their own.</p>
+        <p class="muted small">This is browser time Canopy couldn't put a name on: new tabs, settings, a browser without the extension, or the extension switched off. Named sites are listed on their own.</p>
       )}
       {sites.length > 0 && (
         <>
@@ -595,7 +595,7 @@ function AppDetail({ target, name, days, apps, onOpen }: { target: string; name:
           </div>
         </>
       )}
-      <p class="muted small">Keel records time, opens and reels per app and site. It never records which videos, posts or pages you looked at.</p>
+      <p class="muted small">Canopy records time, opens and reels per app and site. It never records which videos, posts or pages you looked at.</p>
       {d.limit === null && (
         <Button small kind="ghost" icon="limits" onClick={() => { location.hash = 'limits'; }}>Set a limit</Button>
       )}
@@ -775,7 +775,7 @@ function PeriodView({ days, onPickDay }: { days: number; onPickDay: (d: string) 
   const week = trees.filter((t) => weekOf(t.started) === wk);
   const weekGrown = week.filter((t) => t.status === 'completed').length;
   const resultClass: Record<string, string> = { clean: 'clean', frozen: 'frozen', broken: 'broken', free: 'free', nodata: '' };
-  // A period with under half its days recorded (before Keel was installed) isn't a fair
+  // A period with under half its days recorded (before Canopy was installed) isn't a fair
   // comparison: it read as +213% against a week that was mostly missing.
   const weekRows = periods.slice(0, days === 7 ? 5 : 3)
     .map((p, k) => ({ k, total: p.reduce((s, d) => s + d.seconds, 0), from: p[0]?.date, to: p[p.length - 1]?.date, full: p.filter((d) => d.seconds > 0).length >= days / 2 }))

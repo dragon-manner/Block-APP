@@ -1,4 +1,4 @@
-/* Keel, forest-ink edition. Hero cards are flat, edged by a hairline of their colour; the
+/* Canopy, forest-ink edition. Hero cards are flat, edged by a hairline of their colour; the
    corner glows they had were the last generated-template tell. Earlier: graphite edition. Warm near-black surfaces, warm white text, hairline borders and
    small radii: the chrome stays quiet so the data and the trees carry the colour. One accent
    (--lime, swapped by earned themes; the variable keeps its old name so saved themes and the
@@ -104,6 +104,7 @@ svg { flex-shrink: 0; }
 .brand { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 650; font-size: 19px; padding: 0 8px; }
 .brand-mark { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; background: var(--lime); color: var(--lime-ink); font-family: var(--display); font-weight: 800; font-size: 15px; }
 .brand-mark.big { width: 60px; height: 60px; border-radius: 18px; font-size: 30px; }
+.brand-mark svg { width: 58%; height: 70%; display: block; }
 .side nav { display: flex; flex-direction: column; gap: 1px; }
 .side-link { display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 12px; border-radius: 13px; color: var(--text-2); font-weight: 600; position: relative; transition: background .12s, color .12s; }
 .side-link:hover { background: var(--surface); color: var(--text); }
@@ -572,7 +573,7 @@ main { min-width: 0; padding: calc(30px + var(--safe-t)) 36px 64px; }
 .withered-strip b { color: var(--text); }
 /* Looping motion lives only inside aria-hidden illustrations (Scene, forest, living tree).
    A forever-moving node in the accessibility tree keeps the WebView reporting layout changes
-   to every accessibility service on the phone, Keel's own included; an aria-hidden subtree
+   to every accessibility service on the phone, Canopy's own included; an aria-hidden subtree
    isn't in that tree, and canvas particles never are. Keep new loops inside one. */
 .sway { transform-box: fill-box; transform-origin: 50% 100%; animation: breeze calc(8s * var(--tempo, 1) / var(--windk, 1)) ease-in-out infinite; }
 /* Uneven on purpose: a steady pendulum reads as a metronome, a few gusts read as wind. --amp
@@ -776,7 +777,7 @@ main { min-width: 0; padding: calc(30px + var(--safe-t)) 36px 64px; }
 .sprout { transition: opacity 1s ease; }
 .sprout > path { transform-box: fill-box; transform-origin: 50% 100%; animation: sway 3.2s ease-in-out infinite alternate; }
 
-/* Keel's own motion switch (bridge.ts motionReduced), not the OS media query directly. */
+/* Canopy's own motion switch (bridge.ts motionReduced), not the OS media query directly. */
 :root.reduce-motion *, :root.reduce-motion *::before, :root.reduce-motion *::after { animation: none !important; transition: none !important; }
 
 /* Page heroes wear their page's hue as a soft wash, never as a stripe. */

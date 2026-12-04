@@ -29,7 +29,7 @@ function ThisDevice() {
   if (bridge.kind === 'web') {
     return (
       <Panel title="This browser">
-        <p class="muted">The web dashboard shows and changes everything, but can't track or block on its own. Install Keel on each computer and phone, and the browser extension for websites and reels.</p>
+        <p class="muted">The web dashboard shows and changes everything, but can't track or block on its own. Install Canopy on each computer and phone, and the browser extension for websites and reels.</p>
       </Panel>
     );
   }
@@ -57,7 +57,7 @@ function ThisDevice() {
         <Check ok={st.battery} label="Not battery-optimised (stays alive)" fix="Allow" onFix={() => bridge.action('openBattery')} />
         <p class="muted small mt-s">Last sync {st.lastSync ? ago(st.lastSync) : 'never'}{st.syncError ? ` · ${st.syncError}` : ''}.</p>
         <div class="row between mt-s">
-          <span class="muted small">Keel {st.version || '?'}{upd ? ` · ${upd}` : ''}</span>
+          <span class="muted small">Canopy {st.version || '?'}{upd ? ` · ${upd}` : ''}</span>
           <Button small kind="ghost" onClick={checkNow}>Check for updates</Button>
         </div>
         {st.canRemoveProtection !== undefined && (
@@ -72,9 +72,9 @@ function ThisDevice() {
       {st.bridgeError && <p class="bad small">{st.bridgeError}</p>}
       <Check ok={st.extension} label={st.extension ? `Browser extension connected${st.extensionBrowser ? ` (${st.extensionBrowser})` : ''}` : 'Browser extension not connected: websites and reels go uncounted'} fix="How?" onFix={() => bridge.action('openExtensionHelp')} />
       {/* Extensions are off in private windows until the user allows it, so one was a
-          way to browse with nothing counted or blocked. The browser won't let Keel flip it. */}
-      {st.extension && st.extensionPrivate === false && <Check ok={false} label="Private windows aren't covered: open the browser's extension settings and turn on “Allow in private” (Incognito / InPrivate) for Keel" />}
-      <Toggle on={!!st.autostart} onChange={(v) => bridge.action('autostart', v ? 'on' : 'off').then(load)} label="Start with the computer" sub="Limits only hold while Keel is running." />
+          way to browse with nothing counted or blocked. The browser won't let Canopy flip it. */}
+      {st.extension && st.extensionPrivate === false && <Check ok={false} label="Private windows aren't covered: open the browser's extension settings and turn on “Allow in private” (Incognito / InPrivate) for Canopy" />}
+      <Toggle on={!!st.autostart} onChange={(v) => bridge.action('autostart', v ? 'on' : 'off').then(load)} label="Start with the computer" sub="Limits only hold while Canopy is running." />
       {st.active && <p class="muted small mt-s">Now: {st.active}</p>}
       <p class="muted small">Last sync {st.lastSync ? ago(st.lastSync) : 'never'}{st.syncError ? ` · ${st.syncError}` : ''}.</p>
     </Panel>

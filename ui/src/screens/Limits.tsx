@@ -124,7 +124,7 @@ export function Limits() {
           sub={`Sessions block ${r.focusCategories.map(categoryName).join(', ').toLowerCase() || 'nothing'}`}>
           <div class="row between"><span>Daily goal<span class="muted small block">Hit it: +25 coins, +10 min. Miss it: see Consequences.</span></span><Stepper value={r.dailyFocusGoal} onChange={(v) => set((x) => { x.dailyFocusGoal = v; })} min={0} max={600} step={25} suffix="m" /></div>
           <Toggle on={r.penalties.coachLockdown} onChange={(v) => set((x) => { x.penalties.coachLockdown = v; })} label="Hold me to the coach's checkpoints" sub="30% of the goal by noon, 65% by 4 PM, 90% by 8 PM. Miss one and distractions lock on every device until a 25-minute session makes it up." />
-          <Toggle on={r.penalties.autoFocus} onChange={(v) => set((x) => { x.penalties.autoFocus = v; })} label="Start focus for me if I ignore it" sub="Miss a checkpoint and every device reminds you. An hour later, if nothing has started, Keel starts a strict session long enough to catch up." />
+          <Toggle on={r.penalties.autoFocus} onChange={(v) => set((x) => { x.penalties.autoFocus = v; })} label="Start focus for me if I ignore it" sub="Miss a checkpoint and every device reminds you. An hour later, if nothing has started, Canopy starts a strict session long enough to catch up." />
           <span class="muted small">A session blocks:</span>
           <Chips multi options={distractingCategories().map((c) => ({ value: c, label: categoryName(c) }))} value={r.focusCategories} onChange={(v) => set((x) => { x.focusCategories = v; })} />
         </Rule>

@@ -1,5 +1,5 @@
 [Unit]
-Description=Keel sync server
+Description=Canopy sync server
 After=network-online.target
 Wants=network-online.target
 
@@ -20,7 +20,7 @@ ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 ReadWritePaths=/var/lib/keel
-# The box has 1GB shared with other services; Keel idles around 10-15MB.
+# The box has 1GB shared with other services; Canopy idles around 10-15MB.
 MemoryMax=128M
 Environment=GOMEMLIMIT=96MiB
 

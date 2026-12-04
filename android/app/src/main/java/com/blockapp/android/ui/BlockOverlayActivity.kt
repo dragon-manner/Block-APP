@@ -222,6 +222,6 @@ private fun Wall(
         Spacer(Modifier.height(40.dp))
         PrimaryButton("Go home", onClick = onHome, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(10.dp))
-        SecondaryButton(if (reason == "lockdown") "See the overdue task" else "Open Keel", onClick = onOpenKeel, modifier = Modifier.fillMaxWidth())
+        SecondaryButton(if (reason == "lockdown") "See the overdue task" else "Open Canopy", onClick = onOpenKeel, modifier = Modifier.fillMaxWidth())
     }
 }

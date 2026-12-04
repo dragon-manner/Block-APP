@@ -130,7 +130,7 @@ object Updater {
             try {
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
                 params.setAppPackageName(context.packageName)
-                // Android 12+: once Keel installed itself, later updates it installs need no
+                // Android 12+: once Canopy installed itself, later updates it installs need no
                 // confirmation tap. The first one still asks, since adb or a file manager was
                 // the installer of record until then.
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -203,7 +203,7 @@ object Updater {
         conn.readTimeout = TIMEOUT_MS
         // GitHub rejects API requests without a User-Agent. Asset URLs redirect to its CDN,
         // https to https, which HttpURLConnection follows on its own.
-        conn.setRequestProperty("User-Agent", "Keel-Android")
+        conn.setRequestProperty("User-Agent", "Canopy-Android")
         if (conn.responseCode !in 200..299) throw IllegalStateException("HTTP ${conn.responseCode}")
         return conn
     }

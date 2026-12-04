@@ -194,7 +194,7 @@ fun OnboardingScreen(
                         AccessibilityUi.STARTING -> "Accessibility · starting"
                         else -> "Accessibility"
                     },
-                    why = "Lets Keel see which app is in front, so it can send you away " +
+                    why = "Lets Canopy see which app is in front, so it can send you away " +
                         "from a blocked one and count reels. It sends your account only app names, " +
                         "minutes and reel counts. It doesn't record what you type or keep what's on screen.",
                     state = when (protection.accessibility) {
@@ -219,14 +219,14 @@ fun OnboardingScreen(
                                 openedAppInfo = true
                                 // Safe to open while this step is showing: the service isn't
                                 // running yet, so Tier 1 can't bounce this app's App info.
-                                openOrExplain(context, RestrictedSettings.appInfoIntent(context), "Settings → Apps → Keel")
+                                openOrExplain(context, RestrictedSettings.appInfoIntent(context), "Settings → Apps → Canopy")
                             },
                             onTurnOn = ::openAccessibilitySwitch,
                         )
                     } else {
                         HowTo(
                             listOf(
-                                "Find \"Keel\", usually under Downloaded apps or Installed apps",
+                                "Find \"Canopy\", usually under Downloaded apps or Installed apps",
                                 "Turn the switch on, then tap Allow",
                             ),
                         )
@@ -243,7 +243,7 @@ fun OnboardingScreen(
                     number = 2,
                     icon = Icons.Outlined.Shield,
                     title = "Device admin",
-                    why = "Makes Android ask for admin to be turned off before Keel can " +
+                    why = "Makes Android ask for admin to be turned off before Canopy can " +
                         "be uninstalled, so it can't go in two taps mid-focus. To undo it later, " +
                         "use \"Remove protection\" at the top of this screen.",
                     state = when {
@@ -265,7 +265,7 @@ fun OnboardingScreen(
                         onClick = {
                             val intent = DeviceAdminHelper.requestAdminIntent(
                                 context,
-                                "Prevents Keel being uninstalled while your limits and focus sessions are on.",
+                                "Prevents Canopy being uninstalled while your limits and focus sessions are on.",
                             )
                             try {
                                 adminLauncher.launch(intent)
@@ -277,13 +277,13 @@ fun OnboardingScreen(
                                 Toast.makeText(
                                     context,
                                     "This phone doesn't open the Device admin screen directly. Add " +
-                                        "\"Keel\" under Settings → Security → Device admin apps.",
+                                        "\"Canopy\" under Settings → Security → Device admin apps.",
                                     Toast.LENGTH_LONG,
                                 ).show()
                             } catch (e: SecurityException) {
                                 Toast.makeText(
                                     context,
-                                    "Add \"Keel\" under Settings → Security → Device admin apps.",
+                                    "Add \"Canopy\" under Settings → Security → Device admin apps.",
                                     Toast.LENGTH_LONG,
                                 ).show()
                             }
@@ -318,7 +318,7 @@ fun OnboardingScreen(
                     Extra(
                         Icons.Outlined.BatteryChargingFull,
                         "Unrestricted battery",
-                        "Stops Android from putting Keel to sleep partway through a focus session.",
+                        "Stops Android from putting Canopy to sleep partway through a focus session.",
                         isBatteryUnrestricted,
                     ) { requestIgnoreBatteryOptimizations(context) },
                 )
@@ -409,7 +409,7 @@ fun OnboardingScreen(
                     done = step.id in oemDone,
                     onOpen = {
                         if (!OemBackground.open(context, step)) {
-                            Toast.makeText(context, "Couldn't open it here. Look in Settings → Apps → Keel.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, "Couldn't open it here. Look in Settings → Apps → Canopy.", Toast.LENGTH_LONG).show()
                         }
                     },
                     onToggle = { done ->
@@ -439,7 +439,7 @@ fun OnboardingScreen(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Keel syncs only app names, minutes and reel counts to your own Keel server, never what's on screen.",
+                    "Canopy syncs only app names, minutes and reel counts to your own Canopy server, never what's on screen.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -460,7 +460,7 @@ fun OnboardingScreen(
 private fun NotRunningFix(maker: OemBackground.Maker, onOpenSwitch: () -> Unit) {
     Panel(color = StatusColors.Warning.copy(alpha = 0.10f), contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp)) {
         Text(
-            "The switch is on, but Android isn't running Keel's service, so nothing is " +
+            "The switch is on, but Android isn't running Canopy's service, so nothing is " +
                 "being blocked." + if (maker == OemBackground.Maker.SAMSUNG) " Samsung shows this as \"Not working\"." else "",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface,
@@ -469,7 +469,7 @@ private fun NotRunningFix(maker: OemBackground.Maker, onOpenSwitch: () -> Unit) 
     Spacer(Modifier.height(12.dp))
     HowTo(
         listOf(
-            "Open the Keel switch",
+            "Open the Canopy switch",
             "Turn it off, then on again, and tap Allow",
             "Come back here. This step ticks itself once it's running",
         ),
@@ -679,7 +679,7 @@ private fun AccessibilityWalkthrough(
 ) {
     var expanded by rememberSaveable { mutableStateOf(likelyRestricted) }
     if (!expanded) {
-        HowTo(listOf("Tap the Keel switch", "Tap Allow"))
+        HowTo(listOf("Tap the Canopy switch", "Tap Allow"))
         Spacer(Modifier.height(14.dp))
         PrimaryButton("Open the switch", onTurnOn, Modifier.fillMaxWidth())
         Spacer(Modifier.height(4.dp))
@@ -705,7 +705,7 @@ private fun AccessibilityWalkthrough(
         number = 1,
         current = current,
         title = "Try the switch once",
-        detail = "Tap Keel's switch. Android says \"Restricted setting\". Tap OK. That's " +
+        detail = "Tap Canopy's switch. Android says \"Restricted setting\". Tap OK. That's " +
             "expected, and it's what unlocks step 2.",
         button = "Open the switch",
         onClick = onTrySwitch,
@@ -914,7 +914,7 @@ private fun requestIgnoreBatteryOptimizations(context: Context) {
         openOrExplain(
             context,
             Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
-            "Settings → Apps → Keel → App battery usage",
+            "Settings → Apps → Canopy → App battery usage",
         )
     }
 }
@@ -933,7 +933,7 @@ private fun openNotificationSettings(context: Context) {
     try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (e: ActivityNotFoundException) {
-        openOrExplain(context, RestrictedSettings.appInfoIntent(context), "Settings → Apps → Keel")
+        openOrExplain(context, RestrictedSettings.appInfoIntent(context), "Settings → Apps → Canopy")
     }
 }
 
@@ -956,7 +956,7 @@ private fun requestHibernationExemption(context: Context) {
     try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (e: ActivityNotFoundException) {
-        openOrExplain(context, RestrictedSettings.appInfoIntent(context), "Settings → Apps → Keel")
+        openOrExplain(context, RestrictedSettings.appInfoIntent(context), "Settings → Apps → Canopy")
     }
 }
 

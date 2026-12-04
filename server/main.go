@@ -1,4 +1,4 @@
-// Command keel-server is the sync hub for Keel: one account, every device's screen time in one
+// Command keel-server is the sync hub for Canopy: one account, every device's screen time in one
 // place, and one set of limits every device enforces. It is a single static binary with an
 // embedded SQLite database and web UI, sized for a 1GB VPS (about 10–15MB resident).
 package main

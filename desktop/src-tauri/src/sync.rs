@@ -1,4 +1,4 @@
-//! Talks to the Keel server: reports this computer's day every 30s (absolute totals, so a
+//! Talks to the Canopy server: reports this computer's day every 30s (absolute totals, so a
 //! retry can't double count), pushes reel counts the moment they change, and listens on the
 //! WebSocket so a limit set on the phone lands here within a second.
 

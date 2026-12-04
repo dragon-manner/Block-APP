@@ -1,4 +1,4 @@
-//! Keel for Linux and Windows. The window is the shared Keel UI; the work happens in the
+//! Canopy for Linux and Windows. The window is the shared Canopy UI; the work happens in the
 //! background: a 1s sampling thread (tracker + engine), the sync tasks, and the local bridge
 //! for the browser extension. Closing the window hides it to the tray, because limits only
 //! hold while this process runs.
@@ -81,7 +81,7 @@ fn open_url(url: &str) {
 }
 
 /// Opens the window, creating it if it isn't there. The window only exists while it's open:
-/// started hidden (autostart) or closed, Keel is the Rust engine, sync and tray alone, and the
+/// started hidden (autostart) or closed, Canopy is the Rust engine, sync and tray alone, and the
 /// WebView with its JavaScript, timers and animations isn't running at all. A hidden window
 /// used to keep all of that alive in the background all day.
 fn show_main(app: &AppHandle) {
@@ -131,7 +131,7 @@ fn keep_warm(w: &tauri::WebviewWindow) {
 }
 
 /// After the window closes, hands the WebView's freed heap back to the system. glibc keeps
-/// freed memory in the process otherwise, and Keel sat at ~200MB in the tray after one look at
+/// freed memory in the process otherwise, and Canopy sat at ~200MB in the tray after one look at
 /// its window instead of the ~65MB it starts with.
 fn release_memory() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -157,7 +157,7 @@ pub fn notify(title: &str, body: &str) {
     }
 }
 
-/// The wall: a full-screen Keel window saying why the app just closed. It closes itself.
+/// The wall: a full-screen Canopy window saying why the app just closed. It closes itself.
 fn show_wall(app: &AppHandle, reason: &str, message: &str, app_name: &str) {
     let q = |s: &str| s.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>();
     let url = format!("block.html?reason={}&msg={}&app={}", q(reason), q(message), q(app_name));
@@ -167,7 +167,7 @@ fn show_wall(app: &AppHandle, reason: &str, message: &str, app_name: &str) {
             let _ = w.close();
         }
         let built = WebviewWindowBuilder::new(&app, "block", WebviewUrl::App(url.into()))
-            .title("Keel")
+            .title("Canopy")
             .fullscreen(true)
             .always_on_top(true)
             .decorations(false)
@@ -251,13 +251,13 @@ pub fn run() {
                 }
             });
 
-            let open = MenuItem::with_id(app, "open", "Open Keel", true, None::<&str>)?;
+            let open = MenuItem::with_id(app, "open", "Open Canopy", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;
             let eng = engine.clone();
             TrayIconBuilder::with_id("keel")
                 .icon(app.default_window_icon().cloned().expect("icon"))
-                .tooltip("Keel")
+                .tooltip("Canopy")
                 .menu(&menu)
                 .on_menu_event(move |app, ev| match ev.id().as_ref() {
                     "open" => show_main(app),
@@ -284,9 +284,9 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while running Keel")
+        .expect("error while running Canopy")
         .run(|_app, event| match event {
-            // Closing the last window must not quit: limits only hold while Keel runs. Only
+            // Closing the last window must not quit: limits only hold while Canopy runs. Only
             // the tray's Quit (an explicit exit code) ends the process.
             RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
             RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } if label == "main" => release_memory(),

@@ -1,4 +1,4 @@
-// The time of year, as Keel dresses for it: a season (Indian calendar: the monsoon is a season
+// The time of year, as Canopy dresses for it: a season (Indian calendar: the monsoon is a season
 // of its own) and, around its dates, a festival. Scene.tsx draws them; Today greets with them.
 // Cosmetic only. Lunar festivals move every year, so their dates are listed per year; a year
 // that isn't listed simply has no lunar festival rather than a wrong one.

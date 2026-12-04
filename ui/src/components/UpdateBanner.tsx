@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { bridge, haptic } from '../bridge';
 import { Button, Icon } from './ui';
 
-// "Keel 2.1 is out · Update" on the phone. The check, download and install all happen natively
+// "Canopy 2.1 is out · Update" on the phone. The check, download and install all happen natively
 // (android/.../sync/Updater.kt); this only shows the state and forwards the tap. Polls fast
 // only while something is moving, so an idle screen costs nothing.
 
@@ -48,16 +48,16 @@ export function UpdateBanner() {
       <div class="grow">
         {u.state === 'downloading' ? (
           <>
-            <b>Downloading Keel {u.latest}… {Math.round(u.progress * 100)}%</b>
+            <b>Downloading Canopy {u.latest}… {Math.round(u.progress * 100)}%</b>
             <div class="meter mt-s"><div class="meter-fill" style={{ width: `${u.progress * 100}%`, background: 'var(--ink-950)', animation: 'none' }} /></div>
           </>
         ) : u.state === 'installing' ? (
-          <b>Installing Keel {u.latest}. Confirm on the next screen if Android asks.</b>
+          <b>Installing Canopy {u.latest}. Confirm on the next screen if Android asks.</b>
         ) : u.state === 'permission' ? (
-          <b>Turn on "Allow from this source" for Keel, come back, and tap Update again.</b>
+          <b>Turn on "Allow from this source" for Canopy, come back, and tap Update again.</b>
         ) : (
           <>
-            <b>Keel {u.latest} is out</b>
+            <b>Canopy {u.latest} is out</b>
             <span class="small block">{u.state === 'error' && u.error ? u.error : `You have ${u.current}${mb}`}</span>
           </>
         )}

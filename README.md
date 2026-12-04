@@ -1,6 +1,6 @@
-# Keel
+# Canopy
 
-One account across your phone, laptop and browsers. Keel tracks screen time on all of them,
+One account across your phone, laptop and browsers. Canopy tracks screen time on all of them,
 enforces **one** set of limits everywhere, and adds focus sessions, deadlines with real
 consequences, and rewards for keeping steady.
 
@@ -88,13 +88,13 @@ and **Windows**. GNOME on Wayland gives apps no way to see the active window.
 Chrome/Edge: `chrome://extensions` → Developer mode → Load unpacked → `extension/`.
 Brave on this machine: add `--load-extension=/path/to/Block-APP/extension` to
 `~/.config/brave-flags.conf`. Firefox: `about:debugging` → Load Temporary Add-on, or sign the
-zip from Releases. The extension talks only to the Keel desktop app, through native messaging
+zip from Releases. The extension talks only to the Canopy desktop app, through native messaging
 (the app registers itself with each installed browser when it starts); with
 the desktop app closed it shows a "!" badge and nothing in that browser is counted.
 
 ## How strong is it?
 
-Keel makes giving in harder, not impossible. On Android the accessibility service closes
+Canopy makes giving in harder, not impossible. On Android the accessibility service closes
 blocked apps and Device Admin stops a two-tap uninstall; during a focus round or lockdown the
 Settings routes that would switch these off are guarded, and **Remove protection** inside the
 app refuses until it's over. Outside those times Remove protection always works. Safe Mode

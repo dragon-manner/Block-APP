@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.Color
  * quiet containers: still no gradients and no glows (Color.kt). None of them is orange, because
  * Ember belongs to the reel counter.
  *
- * Keel 2 picks accents in the shared UI (unlocked by level, ui/src/screens/accent.ts); the few
+ * Canopy 2 picks accents in the shared UI (unlocked by level, ui/src/screens/accent.ts); the few
  * native screens left (setup, the wall, Remove protection) stay on Lime.
  */
 enum class AccentColor(

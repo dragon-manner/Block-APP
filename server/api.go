@@ -729,7 +729,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request, a authed) (any,
 }
 
 // targetDetail is one app or site over a period, for the Insights drill-down: time per day
-// and per device, opens and reels. Keel records time and counts, never what was on screen.
+// and per device, opens and reels. Canopy records time and counts, never what was on screen.
 func (s *Server) targetDetail(w http.ResponseWriter, r *http.Request, a authed) (any, error) {
 	u, err := s.loadUser(a.UserID)
 	if err != nil {

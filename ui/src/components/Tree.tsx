@@ -1,7 +1,7 @@
 import { cloneElement, type JSX } from 'preact';
 import { state } from '../api';
 
-// Trees are the only colour in Keel: the app is ink, and what you grew is not. A session's
+// Trees are the only colour in Canopy: the app is ink, and what you grew is not. A session's
 // species comes from the server (sessions.species, picked at start so every device draws the
 // same tree); its shape details come from the seed, so the same session always draws the same
 // tree. Sessions from before species existed have species '' and map onto the original five by

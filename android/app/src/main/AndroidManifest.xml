@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Keel 2 syncs with the account's server: one set of limits and one reel count across the
+    <!-- Canopy 2 syncs with the account's server: one set of limits and one reel count across the
          phone, laptop and browsers. 1.x deliberately had no network permission (offline unlock
          keys); that design is gone, and this is the one permission its replacement needs. -->
     <uses-permission android:name="android.permission.INTERNET" />

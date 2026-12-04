@@ -21,7 +21,7 @@ const titles = {
 
 document.getElementById('t').textContent = titles[reason] || 'Blocked';
 document.getElementById('msg').textContent = q.get('m') || `${name || 'This site'} is blocked right now.`;
-document.title = `${name || 'Blocked'} · Keel`;
+document.title = `${name || 'Blocked'} · Canopy`;
 if (reason === 'lockdown' || reason === 'limit' || reason === 'reels') document.body.classList.add('ember');
 
 document.getElementById('back').addEventListener('click', () => {

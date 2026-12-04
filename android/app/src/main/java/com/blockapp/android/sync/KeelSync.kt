@@ -34,7 +34,7 @@ import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 
 /**
- * This phone's link to the Keel server. Every [REPORT_MS] it sends today's absolute usage
+ * This phone's link to the Canopy server. Every [REPORT_MS] it sends today's absolute usage
  * (absolute, so a retry rewrites rather than double counts) and gets fresh enforcement back;
  * a reel counted here is pushed within half a second so the laptop's browser blocks reel 31
  * as soon as the phone watched reel 30; and a WebSocket brings changes made elsewhere (a focus

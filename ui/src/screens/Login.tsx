@@ -33,8 +33,8 @@ export function Login() {
         <Tree seed={18} minutes={60} size={92} />
         <Tree seed={42} minutes={45} size={104} />
       </div>
-      <h1 class="display">Keel</h1>
-      <p class="lede">One account across your phone, laptop and browser. Reels, apps and focus, kept steady everywhere.</p>
+      <h1 class="display">Canopy</h1>
+      <p class="lede">One account across your phone, laptop and browser. Reels, apps and focus, all under one canopy.</p>
       <form class="login-form" onSubmit={submit}>
         <Field label="Email">
           <input type="email" autocomplete="email" required value={email} onInput={(e) => setEmail((e.target as HTMLInputElement).value)} />
@@ -43,7 +43,7 @@ export function Login() {
           <input type="password" autocomplete={mode === 'login' ? 'current-password' : 'new-password'} required minLength={8} value={pw} onInput={(e) => setPw((e.target as HTMLInputElement).value)} />
         </Field>
         {showServer ? (
-          <Field label="Sync server" hint="Your own Keel server. Every device must use the same one.">
+          <Field label="Sync server" hint="Your own Canopy server. Every device must use the same one.">
             <input type="url" required value={server} onInput={(e) => setServer((e.target as HTMLInputElement).value)} />
           </Field>
         ) : (

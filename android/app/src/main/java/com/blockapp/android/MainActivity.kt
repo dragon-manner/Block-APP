@@ -40,7 +40,7 @@ import com.blockapp.android.ui.RemoveProtectionScreen
 import com.blockapp.android.ui.theme.BlockAppTheme
 
 /**
- * The shared Keel UI (ui/, bundled into assets/ui by `make sync`) in a WebView, plus the three
+ * The shared Canopy UI (ui/, bundled into assets/ui by `make sync`) in a WebView, plus the three
  * screens that have to be native: setup (it walks Android's restricted-settings dance),
  * Remove protection (it drops Device Admin in-process and must always be reachable, invariant 1)
  * and the reel engine's counting settings.

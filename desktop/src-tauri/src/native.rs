@@ -49,7 +49,7 @@ pub fn run_host() {
         let reply = if path.starts_with("/ext/") {
             match relay(path, &req.get("body").cloned().unwrap_or(json!({})).to_string()) {
                 Some(data) => json!({ "id": req.get("id"), "ok": true, "data": data }),
-                None => json!({ "id": req.get("id"), "ok": false, "error": "Keel desktop is not running" }),
+                None => json!({ "id": req.get("id"), "ok": false, "error": "Canopy desktop is not running" }),
             }
         } else {
             json!({ "id": req.get("id"), "ok": false, "error": "unknown path" })
@@ -83,11 +83,11 @@ pub fn install_manifests() {
     let Ok(exe) = std::env::current_exe() else { return };
     let exe = exe.to_string_lossy().to_string();
     let chrome = json!({
-        "name": HOST_NAME, "description": "Keel desktop bridge", "path": exe, "type": "stdio",
+        "name": HOST_NAME, "description": "Canopy desktop bridge", "path": exe, "type": "stdio",
         "allowed_origins": [format!("chrome-extension://{CHROME_EXTENSION_ID}/")],
     });
     let firefox = json!({
-        "name": HOST_NAME, "description": "Keel desktop bridge", "path": exe, "type": "stdio",
+        "name": HOST_NAME, "description": "Canopy desktop bridge", "path": exe, "type": "stdio",
         "allowed_extensions": [FIREFOX_EXTENSION_ID],
     });
     platform::install(&chrome.to_string(), &firefox.to_string());
