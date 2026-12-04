@@ -1,6 +1,6 @@
 [package]
 name = "keel"
-version = "2.4.0"
+version = "2.4.1"
 description = "Keel: screen time, limits and focus across every device"
 edition = "2021"
 
