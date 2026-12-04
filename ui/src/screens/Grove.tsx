@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { act, api, say, state } from '../api';
+import { act, api, apiCached, say, state } from '../api';
 import { haptic } from '../bridge';
 import { go } from '../nav';
 import { Button, Count, Icon, PageHead, Panel, Sheet } from '../components/ui';
@@ -115,9 +115,7 @@ export function Grove() {
     try { await api('PUT', `/sessions/${id}/pos`, { x, y }); } catch { say("Couldn't save where it grows", 'bad'); }
   };
   useEffect(() => {
-    let live = true;
-    api('GET', '/grove?days=371').then((d) => live && setList(d.sessions)).catch(() => {});
-    return () => { live = false; };
+    return apiCached<any>('/grove?days=371', (d) => setList(d.sessions));
   }, [s.stats.sessions, s.stats.withered]);
 
   const byWeek = useMemo(() => {

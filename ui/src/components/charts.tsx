@@ -227,7 +227,6 @@ export function Flow({ columns, paths, format, heads, selected, onSelect }: {
   selected: string | null; onSelect: (id: string | null) => void;
 }) {
   const [box, measured] = useWidth(300);
-  const [hover, setHover] = useState<string | null>(null);
   const uid = useMemo(() => `fl${++flowUid}`, []);
   const W = measured || 720;
   const narrow = W < 560;
@@ -281,14 +280,9 @@ export function Flow({ columns, paths, format, heads, selected, onSelect }: {
     });
     return { pos, bands, H, val, k, band };
   }, [columns, paths, W]);
-  const active = selected ?? hover;
-  // Hover settles before it redraws: sweeping the pointer across the chart used to re-render
-  // every band for every node it crossed, which is what read as jank.
-  const hoverTimer = useRef(0);
-  const hoverTo = (id: string | null) => {
-    clearTimeout(hoverTimer.current);
-    hoverTimer.current = window.setTimeout(() => setHover(id), id ? 70 : 120);
-  };
+  // Selection only, by click or tap. Hover previews flickered as the pointer crossed bands and
+  // labels on its way to a node, and redrew the chart for every node it passed.
+  const active = selected;
   const lit = useMemo(() => through(paths, active), [paths, active]);
   // The lit share of each link, from the paths that run through the selection.
   const litLinks = useMemo(() => {
@@ -332,7 +326,7 @@ export function Flow({ columns, paths, format, heads, selected, onSelect }: {
   return (
     <div class="chart" ref={box}>
       {measured > 0 && (
-        <svg class={active ? 'flow has-sel' : 'flow'} viewBox={`0 0 ${W} ${H}`} width={W} height={H} onPointerLeave={() => hoverTo(null)} role="img" aria-label="How screen time flows from devices to categories to apps">
+        <svg class={active ? 'flow has-sel' : 'flow'} viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label="How screen time flows from devices to categories to apps">
           {still}
           {heads?.map((h, i) => (
             <text key={h} class="flow-head" x={i === 0 ? colX[i] + NW : i === n - 1 ? colX[i] : colX[i] + NW / 2} y={12} text-anchor={i === 0 ? 'end' : i === n - 1 ? 'start' : 'middle'}>{h}</text>
@@ -356,7 +350,6 @@ export function Flow({ columns, paths, format, heads, selected, onSelect }: {
             const showSub = p.h > 22 && (!narrow || last || first);
             return (
               <g key={nd.id} class={cls('flow-node', !on && 'dim')} style={{ animationDelay: `${0.15 + ni * 0.015}s` }}
-                onPointerEnter={(e) => e.pointerType === 'mouse' && hoverTo(nd.id)}
                 onClick={() => onSelect(selected === nd.id ? null : nd.id)}>
                 <rect class="flow-hit" x={first ? 0 : p.x - 4} y={p.y - 3} width={first ? p.x + NW + 4 : last ? W - p.x + 4 : NW + 90} height={p.h + 6} fill="transparent" />
                 <rect x={p.x} y={p.y} width={NW} height={p.h} rx={2} fill={inkFill(nd.ink)} opacity={active && !lh ? 0.5 : 1} />

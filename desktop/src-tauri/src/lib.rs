@@ -86,6 +86,7 @@ fn open_url(url: &str) {
 /// used to keep all of that alive in the background all day.
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
+        WINDOW_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
@@ -97,8 +98,34 @@ fn show_main(app: &AppHandle) {
     // on the main thread can deadlock.
     std::thread::spawn(move || {
         if let Ok(w) = WebviewWindowBuilder::from_config(&app, &cfg).and_then(|b| b.build()) {
+            keep_warm(&w);
             let _ = w.show();
             let _ = w.set_focus();
+        }
+    });
+}
+
+/// Bumped on every close and every open, so a pending teardown can tell it's stale.
+static WINDOW_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Closing hides the window and only tears it down after it has stayed closed for a while.
+/// Building a fresh WebView on every open made each reopen take a second or two; keeping it
+/// forever is the ~600MB the tray used to cost. Ten minutes covers "close it, check it again
+/// soon" without paying for an idle page all day.
+fn keep_warm(w: &tauri::WebviewWindow) {
+    let w2 = w.clone();
+    w.on_window_event(move |ev| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = ev {
+            api.prevent_close();
+            let _ = w2.hide();
+            let gen = WINDOW_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            let w3 = w2.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(WARM_SECS));
+                if WINDOW_GEN.load(std::sync::atomic::Ordering::SeqCst) == gen && !w3.is_visible().unwrap_or(true) {
+                    let _ = w3.destroy();
+                }
+            });
         }
     });
 }
@@ -266,6 +293,9 @@ pub fn run() {
             _ => {}
         });
 }
+
+/// How long a closed window stays ready to reopen instantly before it's freed.
+const WARM_SECS: u64 = 600;
 
 /// Long enough to read, short enough not to feel like a hostage screen.
 const WALL_SECS: u64 = 6;

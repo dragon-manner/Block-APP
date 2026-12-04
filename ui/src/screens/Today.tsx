@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { act, api, serverNow, state } from '../api';
+import { act, api, apiCached, serverNow, state } from '../api';
 import { haptic } from '../bridge';
 import { go } from '../nav';
 import { Button, Count, Empty, Icon, Meter, Panel, Ring, useNow } from '../components/ui';
@@ -35,9 +35,7 @@ export function Today() {
   const sn = serverNow();
   const [week, setWeek] = useState<SessionRow[]>([]);
   useEffect(() => {
-    let live = true;
-    api('GET', '/grove?days=7').then((d) => live && setWeek(d.sessions)).catch(() => {});
-    return () => { live = false; };
+    return apiCached<any>('/grove?days=7', (d) => setWeek(d.sessions));
   }, [s.stats.sessions, s.stats.withered]);
   const wk = weekOf(Date.now());
   const mine = week.filter((x) => weekOf(x.started) === wk);

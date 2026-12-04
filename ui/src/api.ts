@@ -105,6 +105,7 @@ export function refresh(): Promise<void> {
       skew.value = s.enforce.now - (t0 + rtt / 2);
       state.value = s;
       link.value = 'online';
+      saveCache(STATE_KEY, s);
     } catch (e) {
       if (e instanceof ApiError && e.status !== 0) say(e.message, 'bad');
       // Nothing loaded yet: show the offline screen rather than an endless splash.
@@ -155,7 +156,16 @@ export function connect() {
 export async function boot() {
   session.value = await bridge.getSession();
   if (session.value) {
-    await refresh();
+    // Draw at once from the last state this device saw, then catch up. Waiting for the network
+    // before showing anything was most of the time the app took to open.
+    const cached = readCache<State>(STATE_KEY);
+    if (cached && cached.user && cached.deviceId === session.value.deviceId) {
+      state.value = cached;
+      booted.value = true;
+      void refresh();
+    } else {
+      await refresh();
+    }
     connect();
   }
   booted.value = true;
@@ -163,6 +173,44 @@ export async function boot() {
     if (document.visibilityState === 'visible' && session.value) void refresh();
   });
   setInterval(() => session.value && document.visibilityState === 'visible' && refresh(), 60_000);
+}
+
+// ---- Stale-while-revalidate ----------------------------------------------------------------------
+
+const STATE_KEY = 'state';
+const memo = new Map<string, unknown>();
+const cacheName = (k: string) => `cache:${session.value?.deviceId ?? 0}:${k}`;
+
+function readCache<T>(k: string): T | undefined {
+  if (memo.has(k)) return memo.get(k) as T;
+  try {
+    const s = localStorage.getItem('keel.' + cacheName(k));
+    return s ? (JSON.parse(s) as T) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function saveCache(k: string, v: unknown) {
+  memo.set(k, v);
+  try {
+    const s = JSON.stringify(v);
+    // Big responses stay in memory only; localStorage is a few MB for everything.
+    if (s.length < 250_000) localStorage.setItem('keel.' + cacheName(k), s);
+  } catch {}
+}
+
+/** GET with an instant answer: the last response for this path (if any) right away, then the
+ *  fresh one when it lands. Returns a cancel for effects that unmount. */
+export function apiCached<T>(path: string, onData: (d: T) => void): () => void {
+  let live = true;
+  const hit = readCache<T>(path);
+  if (hit !== undefined) onData(hit);
+  api<T>('GET', path).then((d) => {
+    saveCache(path, d);
+    if (live) onData(d);
+  }).catch(() => {});
+  return () => { live = false; };
 }
 
 let toastId = 0;

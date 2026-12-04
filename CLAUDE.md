@@ -377,7 +377,7 @@ extension walls the tab. Tray Quit waits out focus/lockdown. Reverse-DNS classes
 (`org.kde.kcalc`) are normalised to their last part so targets match the Windows exe name.
 State (session, today's usage, last enforcement) lives in `~/.local/share/keel` / `%APPDATA%`.
 The main window only exists while it is open (`create: false`, `show_main` builds it, closing
-destroys it, `RunEvent::ExitRequested` without a code is prevented): started hidden, Keel is the
+hides it and destroys it after 10 minutes closed, `RunEvent::ExitRequested` without a code is prevented): started hidden, Keel is the
 engine, sync and tray alone, ~65MB instead of ~650MB with a hidden WebKit page running the UI.
 Notifications go through `tauri-plugin-notification` (Windows toasts, Linux desktop). Store apps
 on Windows are resolved past `ApplicationFrameHost` to the child window's process.

@@ -1,7 +1,7 @@
 import { Fragment, createContext } from 'preact';
-import { haptic } from '../bridge';
+import { bridge, haptic } from '../bridge';
 import { useContext, useEffect, useMemo, useState } from 'preact/hooks';
-import { api, catalog, deviceNames, state } from '../api';
+import { api, apiCached, catalog, deviceNames, state } from '../api';
 import { go } from '../nav';
 import { Bars, Button, Count, Empty, Icon, Legend, PageHead, Panel, Seg, Sheet, Split } from '../components/ui';
 import { Flow, Stat, Treemap, Trend, Wheel, through, type ColSeg, type FlowNode, type FlowPath, type WheelGroup } from '../components/charts';
@@ -377,7 +377,9 @@ function ConnectGrid({ apps }: { apps: UsageRow[] }) {
 function Connections({ apps, hours }: { apps: UsageRow[]; hours: Record<string, number[]> }) {
   const pick = useContext(PickCtx);
   const [sel, setSel] = useState<string | null>(null);
-  const wide = innerWidth >= 640;
+  // The flow is for computers: on a phone (the Android app, or any narrow screen) its labels
+  // and bands don't fit, so phones get the grid alone.
+  const wide = innerWidth >= 640 && bridge.kind !== 'android';
   const [view, setView] = useState<'flow' | 'grid'>(wide ? 'flow' : 'grid');
   // Device, category, app: the time-of-day column read as noise, and the day charts say when.
   const model = useMemo(() => flowModel(apps, hours, false, wide ? 16 : 11), [apps, hours, wide]);
@@ -390,9 +392,9 @@ function Connections({ apps, hours }: { apps: UsageRow[]; hours: Record<string, 
   const colOf = (id: string) => model.columns.findIndex((c) => c.some((n) => n.id === id));
   const kindName: Record<string, string> = { t: 'Part of the day', d: 'Device', c: 'Category', a: 'App or site', r: 'Apps & sites' };
   return (
-    <Panel title="How it connects" action={<Seg options={[{ value: 'grid', label: 'Grid' }, { value: 'flow', label: 'Flow' }]} value={view} onChange={(v) => { setView(v); setSel(null); }} />}>
-      {view === 'grid' ? <ConnectGrid apps={apps} /> : <>
-      <p class="muted small" style={{ marginTop: -6, marginBottom: 8 }}>{sel ? <button class="link small" onClick={() => setSel(null)}>Clear the selection</button> : 'Tap a device, category or app to trace it.'}</p>
+    <Panel title="How it connects" action={wide ? <Seg options={[{ value: 'flow', label: 'Flow' }, { value: 'grid', label: 'Grid' }]} value={view} onChange={(v) => { setView(v); setSel(null); }} /> : <span class="muted small">Tap a square for its apps</span>}>
+      {view === 'grid' || !wide ? <ConnectGrid apps={apps} /> : <>
+      <p class="muted small" style={{ marginTop: -6, marginBottom: 8 }}>{sel ? <button class="link small" onClick={() => setSel(null)}>Clear the selection</button> : 'Click a device, category or app to trace it.'}</p>
       <Flow columns={model.columns} paths={model.paths} format={(v) => dur(v)} heads={heads} selected={sel} onSelect={setSel} />
       {node && sel && (
         <div class="flow-detail" key={sel}>
@@ -590,10 +592,8 @@ function DayView({ date, setDate }: { date: string; setDate: (d: string) => void
   const [data, setData] = useState<{ day: DaySummary; sessions: SessionRow[] } | null>(null);
   const today = state.value!.enforce.date;
   useEffect(() => {
-    let live = true;
     setData(null);
-    api('GET', `/day?date=${date}`).then((d) => live && setData({ ...d, day: { ...d.day, apps: mergeRows(d.day.apps) } })).catch(() => {});
-    return () => { live = false; };
+    return apiCached<any>(`/day?date=${date}`, (d) => setData({ ...d, day: { ...d.day, apps: mergeRows(d.day.apps) } }));
   }, [date, date === today ? state.value : null]);
 
   const d = data?.day;
@@ -687,12 +687,11 @@ function PeriodView({ days, onPickDay }: { days: number; onPickDay: (d: string) 
   const [stackBy, setStackBy] = useState<'category' | 'device'>('category');
   const span = days === 7 ? 35 : 90;
   useEffect(() => {
-    let live = true;
     setData(null);
-    api('GET', `/history?days=${days}`).then((d) => live && setData({ ...d, apps: mergeRows(d.apps) })).catch(() => {});
-    api('GET', `/history?days=${span}`).then((d) => live && setLong(d.days)).catch(() => {});
-    api('GET', `/grove?days=${days}`).then((d) => live && setTrees(d.sessions)).catch(() => {});
-    return () => { live = false; };
+    const a = apiCached<any>(`/history?days=${days}`, (d) => setData({ ...d, apps: mergeRows(d.apps) }));
+    const b = apiCached<any>(`/history?days=${span}`, (d) => setLong(d.days));
+    const c = apiCached<any>(`/grove?days=${days}`, (d) => setTrees(d.sessions));
+    return () => { a(); b(); c(); };
   }, [days]);
   const devHours = useMemo(() => (data ? sumDeviceHours(data.days) : {}), [data]);
   if (!data) return <div class="loading" />;
