@@ -330,7 +330,10 @@ main { min-width: 0; padding: calc(30px + var(--safe-t)) 36px 64px; }
 .col-rect { transform-box: fill-box; transform-origin: 50% 100%; animation: bar .6s var(--ease) both; }
 .col-hit { fill: transparent; cursor: pointer; }
 .col-hit:hover, .col-hit.on { fill: rgba(255, 255, 255, .04); }
-.wheel { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 20px; align-items: center; }
+.wheel { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 28px; align-items: center; min-width: 0; }
+/* The SVG has no width of its own: left to default it rendered 300px wide in a 240px column
+   and covered the list. */
+.wheel > svg { width: 100%; height: auto; max-width: 260px !important; justify-self: center; }
 /* Half-width panels stack the wheel over its list: side by side, the list wrapped every name. */
 .grid-2 .wheel { grid-template-columns: minmax(0, 1fr); justify-items: center; }
 .grid-2 .wheel svg { max-width: 260px !important; }
@@ -773,3 +776,49 @@ main { min-width: 0; padding: calc(30px + var(--safe-t)) 36px 64px; }
 .task-hero { background: linear-gradient(135deg, color-mix(in srgb, var(--hue) 15%, var(--surface)), var(--surface) 62%); }
 .task-hero .ring-arc { stroke: var(--hue); }
 .focus-setup > .panel:first-child { background: linear-gradient(160deg, color-mix(in srgb, var(--hue) 11%, var(--surface)), var(--surface) 55%); }
+
+/* ---- Calendar (Tasks) ---- */
+.month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.month-head { text-align: center; font-size: 11.5px; font-weight: 700; color: var(--text-3); padding-bottom: 2px; }
+.month-day { aspect-ratio: 1; border-radius: 14px; background: var(--surface-2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-weight: 650; font-variant-numeric: tabular-nums; transition: background .15s, transform .12s; min-width: 0; }
+.month-day:active { transform: scale(.94); }
+.month-day.past { opacity: .5; }
+.month-day.today { box-shadow: inset 0 0 0 2px var(--hue, var(--lime)); }
+.month-day.on { background: var(--hue, var(--lime)); color: #10131c; opacity: 1; }
+.month-day.exam:not(.on) { background: color-mix(in srgb, #FCC94D 18%, var(--surface-2)); }
+.month-day .dots { display: flex; gap: 3px; height: 6px; font-style: normal; }
+.month-day .dots b { width: 6px; height: 6px; border-radius: 50%; background: var(--hue, var(--lime)); }
+.month-day .dots b.x { background: #FCC94D; }
+.month-day .dots b.l { background: var(--ember); }
+.month-day .dots b.d { background: var(--text-3); }
+.month-day.on .dots b { background: #10131c; }
+.cal-wrap { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: 18px; align-items: start; }
+@media (max-width: 860px) { .cal-wrap { grid-template-columns: minmax(0, 1fr); } }
+.day-list { background: var(--bg); border-radius: 18px; padding: 14px 16px; min-height: 100%; }
+.exam-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; width: 100%; text-align: left; }
+.exam-row .icon { color: #FCC94D; }
+.exam-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.exam-card { display: flex; gap: 14px; align-items: center; padding: 14px; border-radius: 18px; background: var(--surface-2); text-align: left; width: 100%; }
+.exam-days { width: 58px; height: 58px; border-radius: 18px; background: color-mix(in srgb, #FCC94D 18%, transparent); color: #FCC94D; display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; }
+.exam-days b { font-family: var(--display); font-size: 24px; line-height: 1; }
+.exam-days span { font-size: 10.5px; font-weight: 700; }
+@media (max-width: 640px) { .month { gap: 4px; } .month-day { border-radius: 11px; font-size: 13px; } }
+.next-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.next-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 99px; background: color-mix(in srgb, #FCC94D 15%, transparent); color: #FCC94D; }
+.next-tag.warn { background: color-mix(in srgb, var(--ember) 16%, transparent); color: var(--ember); }
+
+/* ---- Weather, seasons and festivals (Scene.tsx). All inside the aria-hidden scene SVG. ---- */
+.scene.windy .sway { animation-name: gust; animation-duration: 3.4s; }
+@keyframes gust { 0%, 100% { transform: rotate(-1deg); } 30% { transform: rotate(5deg) skewX(-2deg); } 55% { transform: rotate(1.5deg); } 75% { transform: rotate(6deg) skewX(-3deg); } }
+.aurora path { animation: aurora 9s ease-in-out infinite alternate; }
+@keyframes aurora { to { transform: translateY(8px) scaleY(1.15); opacity: .15; } }
+.sunbeams path { animation: beams 7s ease-in-out infinite alternate; }
+@keyframes beams { to { opacity: .02; } }
+.flame { transform-box: fill-box; transform-origin: 50% 100%; animation: flame .5s ease-in-out infinite alternate; }
+@keyframes flame { to { transform: scaleY(.75) scaleX(1.1); } }
+.flag { transform-box: fill-box; transform-origin: 50% 0; animation: flagwave 2s ease-in-out infinite alternate; }
+@keyframes flagwave { to { transform: rotate(10deg); } }
+.lantern-sway { transform-box: fill-box; transform-origin: 50% 0; animation: lanternsway 3s ease-in-out infinite alternate; }
+@keyframes lanternsway { to { transform: rotate(4deg); } }
+/* During a festival the brand mark wears its colour. */
+:root[data-festival] .brand-mark { background: var(--festival); }

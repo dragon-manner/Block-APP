@@ -24,13 +24,25 @@ export function Insights() {
 
 // ---- Shaping the data ----------------------------------------------------------------------------
 
-/** Names that collide (the Gmail app and mail.google.com) get where they came from. */
-function nameOf(target: string, name: string | undefined, all: UsageRow[]) {
-  const n = targetInfo(target, name).name;
-  const twin = all.some((a) => a.target !== target && targetInfo(a.target, a.name).name === n);
-  if (!twin) return n;
-  const kind = target.split(':')[0];
-  return `${n} · ${kind === 'web' ? 'web' : kind === 'android' ? 'phone' : kind === 'desktop' ? 'computer' : 'app'}`;
+function nameOf(target: string, name: string | undefined, _all?: UsageRow[]) {
+  return targetInfo(target, name).name;
+}
+
+/** One row per thing: an old raw id ("android:com.spotify.music") and the catalog target it
+ *  now matches ("music") are the same app, and listing both read as "Spotify, Spotify". The
+ *  catalog id wins as the row's id, so a tap opens the target that keeps growing. */
+function mergeRows(apps: UsageRow[]): UsageRow[] {
+  const by = new Map<string, UsageRow>();
+  for (const a of apps) {
+    const t = targetInfo(a.target, a.name);
+    const k = t.name + '|' + t.category;
+    const m = by.get(k);
+    if (!m) { by.set(k, { ...a, byDevice: { ...a.byDevice } }); continue; }
+    m.seconds += a.seconds; m.opens += a.opens; m.reels += a.reels;
+    for (const [d, v] of Object.entries(a.byDevice)) m.byDevice[d] = (m.byDevice[d] ?? 0) + v;
+    if (m.target.includes(':') && !a.target.includes(':')) m.target = a.target;
+  }
+  return [...by.values()].sort((a, b) => b.seconds - a.seconds);
 }
 
 const hourName = (h: number) => (h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`);
@@ -91,7 +103,11 @@ function wheelGroups(apps: UsageRow[]): WheelGroup[] {
     const t = targetInfo(a.target, a.name);
     const g = by.get(t.category) ?? { id: t.category, label: categoryName(t.category), value: 0, ink: catInk(t.category), items: [] };
     g.value += a.seconds;
-    g.items.push({ id: a.target, label: nameOf(a.target, a.name, apps), value: a.seconds });
+    // Same name, same category (an old raw id and its catalog target): one row, not two.
+    const label = nameOf(a.target, a.name, apps);
+    const twin = g.items.find((x) => x.label === label);
+    if (twin) twin.value += a.seconds;
+    else g.items.push({ id: a.target, label, value: a.seconds });
     by.set(t.category, g);
   }
   return [...by.values()]
@@ -488,7 +504,7 @@ function DayView({ date, setDate }: { date: string; setDate: (d: string) => void
   useEffect(() => {
     let live = true;
     setData(null);
-    api('GET', `/day?date=${date}`).then((d) => live && setData(d)).catch(() => {});
+    api('GET', `/day?date=${date}`).then((d) => live && setData({ ...d, day: { ...d.day, apps: mergeRows(d.day.apps) } })).catch(() => {});
     return () => { live = false; };
   }, [date, date === today ? state.value : null]);
 
@@ -585,7 +601,7 @@ function PeriodView({ days, onPickDay }: { days: number; onPickDay: (d: string) 
   useEffect(() => {
     let live = true;
     setData(null);
-    api('GET', `/history?days=${days}`).then((d) => live && setData(d)).catch(() => {});
+    api('GET', `/history?days=${days}`).then((d) => live && setData({ ...d, apps: mergeRows(d.apps) })).catch(() => {});
     api('GET', `/history?days=${span}`).then((d) => live && setLong(d.days)).catch(() => {});
     api('GET', `/grove?days=${days}`).then((d) => live && setTrees(d.sessions)).catch(() => {});
     return () => { live = false; };

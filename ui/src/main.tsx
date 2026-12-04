@@ -16,6 +16,7 @@ import { Rewards } from './screens/Rewards';
 import { Limits } from './screens/Limits';
 import { Devices } from './screens/Devices';
 import { applyAccent } from './screens/accent';
+import { applySeason } from './components/season';
 import { go, route, type Route } from './nav';
 import './styles.css';
 
@@ -192,6 +193,7 @@ function Unreachable() {
 function App() {
   useEffect(() => {
     applyAccent();
+    applySeason();
     void boot();
     const h = () => {
       const r = location.hash.slice(1) as Route;

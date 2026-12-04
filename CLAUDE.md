@@ -150,6 +150,20 @@ debt. A checkpoint is only settled within 30 minutes of passing and only on a da
 reported. `state.coach` also carries the directive the UI shows (`components/Coach.tsx`): a
 session length sized to the deficit, longer after a bad week, a task, or an earned break.
 
+**Exams and auto-focus.** A task with `kind='exam'` is a dated study target (`est` = 25-minute
+sessions of study, up to 240). `dayGoal` raises the coach's goal to the rules' goal plus half of
+what open exams in the next 21 days need per day (never less than all of it); sessions on the
+exam task count toward it, and an exam closes itself after its date (never penalised). With
+`penalties.autoFocus`, a missed checkpoint puts a `nudge` in `Enforce` (Android `CoachNotifier`,
+desktop `notify-send`, each shown once per id) and, an hour later with nothing started,
+`autoFocus` starts a strict catch-up session itself (`device_id` 0, `coach-auto` ledger row). It
+ends at its end time like any session. `nudge` is display-only: no verdict reads it.
+
+**Seasons and festivals** (`ui/src/components/season.ts`) are cosmetic: Scene adds seasonal
+particles and festival decorations (lunar dates listed per year; a missing year shows none),
+Today greets with the festival, `<html data-festival>` tints the brand mark. Preview one with
+`localStorage['keel.festival'] = 'diwali'`.
+
 **Achievements** (`server/achievements.go`) unlock on their own in `freshUser`, paid once each
 through an `ach:<id>` ledger row (coins, XP, break minutes by tier). IDs are ledger keys: never
 rename one. The UI toasts unlocks newer than the device's `achSeen` pref (`main.tsx`).

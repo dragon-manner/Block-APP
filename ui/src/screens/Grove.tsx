@@ -100,14 +100,14 @@ export function Grove() {
         <Forest
           key={week} sessions={cur} seed={weekSeed(week)} onPick={setPick} sky={week === thisWeek ? skyFor() : 'day'}
           width={innerWidth >= 760 ? 640 : 420} height={innerWidth >= 760 ? 300 : 320}
-          label={`${grown.length} trees, week of ${weekLabel(week)}. ${WEATHER_WORDS[forestWeather(grown.length, cur.length - grown.length)]}.`}
+          label={`${grown.length} trees, week of ${weekLabel(week)}. ${WEATHER_WORDS[forestWeather(grown.length, cur.length - grown.length, new Date().getMonth(), weekSeed(week), week === thisWeek && skyFor() === 'night')]}.`}
         />
         <div class="forest-head">
           <div>
             <span class="eyebrow">{week === thisWeek ? 'This week' : weekLabel(week)}</span>
             <div class="forest-tier">{tier.name}</div>
             <span class="forest-sub">{grown.length} {grown.length === 1 ? 'tree' : 'trees'}{cur.length > grown.length ? `, ${cur.length - grown.length} withered` : ''}{nextTier ? ` · ${nextTier.min - grown.length} more to ${nextTier.name.toLowerCase()}` : ''}</span>
-            <span class="forest-sub">{WEATHER_WORDS[forestWeather(grown.length, cur.length - grown.length)]}</span>
+            <span class="forest-sub">{WEATHER_WORDS[forestWeather(grown.length, cur.length - grown.length, new Date().getMonth(), weekSeed(week), week === thisWeek && skyFor() === 'night')]}</span>
           </div>
           <div class="week-nav">
             <button class="icon-btn subtle" onClick={() => setWeek(shiftWeek(week, -1))} aria-label="Previous week"><Icon name="chevL" size={18} /></button>

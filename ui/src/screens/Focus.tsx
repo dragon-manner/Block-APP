@@ -108,7 +108,7 @@ function Active({ f }: { f: Focus }) {
       )}
       <p class="muted small">
         {f.strict ? `Blocking ${f.categories.map(categoryName).join(', ').toLowerCase()} and reels on every device.` : 'Soft mode: open a distraction and the tree withers.'}
-        {' '}Started on {deviceNames.value[String(f.deviceId)] ?? 'a device'}.
+        {' '}{f.deviceId === 0 ? 'Started by the coach.' : `Started on ${deviceNames.value[String(f.deviceId)] ?? 'a device'}.`}
       </p>
       <div class="focus-actions">
         {inGrace ? (

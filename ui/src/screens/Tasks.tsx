@@ -74,16 +74,17 @@ export function TaskRow({ t, compact }: { t: Task; compact?: boolean }) {
 
 export function Tasks() {
   const s = state.value!;
-  const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Task | null>(null);
   const now = Date.now();
-  const open = s.tasks.filter((t) => t.status === 'open');
+  const exams = s.tasks.filter((t) => t.kind === 'exam' && t.status === 'open').sort((a, b) => a.due - b.due);
+  const open = s.tasks.filter((t) => t.status === 'open' && t.kind !== 'exam');
   const overdue = open.filter((t) => t.due > 0 && t.due < now);
   const endOfToday = at(0, 23, 59);
   const today = open.filter((t) => t.due >= now && t.due <= endOfToday);
   const later = open.filter((t) => t.due > endOfToday);
   const someday = open.filter((t) => t.due === 0);
-  const done = s.tasks.filter((t) => t.status === 'done');
+  const done = s.tasks.filter((t) => t.status === 'done' && t.kind !== 'exam');
+  const [adding, setAdding] = useState<{ kind: '' | 'exam'; due?: number } | null>(null);
   const p = s.rules.penalties;
   useNow(30_000);
   const start = new Date(); start.setHours(0, 0, 0, 0);
@@ -114,7 +115,7 @@ export function Tasks() {
 
   return (
     <div class="page">
-      <PageHead title="Tasks" sub="Deadlines with teeth. Finish on time for coins; miss one and it costs you." right={<Button icon="plus" onClick={() => setAdding(true)}>Add task</Button>} />
+      <PageHead title="Tasks" sub="Deadlines with teeth. Finish on time for coins; miss one and it costs you." right={<div class="row gap"><Button kind="ghost" icon="star" onClick={() => setAdding({ kind: 'exam', due: at(7, 9) })}>Add exam</Button><Button icon="plus" onClick={() => setAdding({ kind: '' })}>Add task</Button></div>} />
       <CoachHint />
       <section class="panel task-hero">
         <Ring value={doneToday} max={Math.max(1, target)} size={innerWidth < 520 ? 84 : 100} stroke={9} color="var(--lime)">
@@ -132,6 +133,8 @@ export function Tasks() {
       {open.length === 0 && done.length === 0 && (
         <Panel><Empty icon="tasks" title="No tasks yet">Give each task a deadline. On time pays 20 coins plus 5 per pomodoro.</Empty></Panel>
       )}
+      <CalendarPanel tasks={s.tasks} onAdd={(kind, due) => setAdding({ kind, due })} onEdit={setEditing} />
+      {exams.length > 0 && <ExamsPanel exams={exams} onEdit={setEditing} />}
       {group('Overdue', overdue, 'ember')}
       {group('Today', today)}
       {group('Coming up', later)}
@@ -149,17 +152,20 @@ export function Tasks() {
         </ul>
         <button class="link small" onClick={() => go('limits')}>Change consequences</button>
       </Panel>
-      <TaskSheet open={adding} onClose={() => setAdding(false)} />
+      {adding && <TaskSheet open kind={adding.kind} initialDue={adding.due} onClose={() => setAdding(null)} />}
       {editing && <TaskSheet open task={editing} onClose={() => setEditing(null)} />}
     </div>
   );
 }
 
-function TaskSheet({ open, onClose, task }: { open: boolean; onClose: () => void; task?: Task }) {
+function TaskSheet({ open, onClose, task, kind = task?.kind === 'exam' ? 'exam' : '', initialDue }: { open: boolean; onClose: () => void; task?: Task; kind?: '' | 'exam'; initialDue?: number }) {
+  const exam = kind === 'exam';
   const [title, setTitle] = useState(task?.title ?? '');
   const [notes, setNotes] = useState(task?.notes ?? '');
-  const [due, setDue] = useState<number>(task ? task.due : at(0, 18) > Date.now() + 3600_000 ? at(0, 18) : at(1, 9));
+  const [due, setDue] = useState<number>(task ? task.due : initialDue ?? (at(0, 18) > Date.now() + 3600_000 ? at(0, 18) : at(1, 9)));
   const [est, setEst] = useState(task?.est ?? 1);
+  // An exam's study is asked in hours and stored as 25-minute sessions (server: est).
+  const [hours, setHours] = useState(task && exam ? Math.round((task.est * 25) / 60) : 10);
   const [custom, setCustom] = useState(false);
   const qd = quickDues();
   const penalized = task?.penalized;
@@ -167,10 +173,10 @@ function TaskSheet({ open, onClose, task }: { open: boolean; onClose: () => void
   const save = async (e: Event) => {
     e.preventDefault();
     if (!title.trim()) return;
-    const body = { title, notes, due, est };
+    const body = exam ? { title, notes, due, est: Math.ceil((hours * 60) / 25), kind: 'exam' } : { title, notes, due, est };
     const r = task
       ? await act(() => api('PATCH', `/tasks/${task.id}`, penalized ? { title, notes, est } : body))
-      : await act(() => api('POST', '/tasks', body), 'Task added');
+      : await act(() => api('POST', '/tasks', body), exam ? 'Exam added: the coach plans for it' : 'Task added');
     if (r) {
       if (r.coins) say(`Deadline moved: ${r.coins} coins`, 'bad');
       onClose();
@@ -181,12 +187,23 @@ function TaskSheet({ open, onClose, task }: { open: boolean; onClose: () => void
   };
 
   return (
-    <Sheet open={open} onClose={onClose} title={task ? 'Edit task' : 'New task'}>
+    <Sheet open={open} onClose={onClose} title={exam ? (task ? 'Edit exam' : 'New exam') : task ? 'Edit task' : 'New task'}>
       <form class="stack" onSubmit={save}>
-        <Field label="What needs doing">
-          <input autoFocus value={title} maxLength={200} onInput={(e) => setTitle((e.target as HTMLInputElement).value)} placeholder="Finish the report draft" />
+        <Field label={exam ? 'Which exam' : 'What needs doing'}>
+          <input autoFocus value={title} maxLength={200} onInput={(e) => setTitle((e.target as HTMLInputElement).value)} placeholder={exam ? 'Maths final' : 'Finish the report draft'} />
         </Field>
-        {!penalized && (
+        {exam && (
+          <>
+            <Field label="When">
+              <input type="datetime-local" value={due ? toLocalInput(due) : ''} min={toLocalInput(Date.now())} onInput={(e) => setDue(new Date((e.target as HTMLInputElement).value).getTime() || 0)} />
+            </Field>
+            <div class="row between">
+              <span>Study it needs<span class="muted small block">Spread over the days left; the coach raises your daily goal to fit.</span></span>
+              <Stepper value={hours} onChange={setHours} min={1} max={100} suffix=" h" />
+            </div>
+          </>
+        )}
+        {!exam && !penalized && (
           <Field label="Deadline">
             <Chips options={qd.map((q) => ({ value: q.value, label: q.label }))} value={qd.some((q) => q.value === due) && !custom ? due : -1} onChange={(v: number) => { setCustom(false); setDue(v); }} />
             <button type="button" class="link small" onClick={() => setCustom(true)}>{custom || !qd.some((q) => q.value === due) ? 'Custom:' : 'Pick a time…'}</button>
@@ -195,19 +212,118 @@ function TaskSheet({ open, onClose, task }: { open: boolean; onClose: () => void
             )}
           </Field>
         )}
-        <div class="row between">
+        {!exam && <div class="row between">
           <span>Estimate</span>
           <Stepper value={est} onChange={setEst} min={1} max={20} suffix={est === 1 ? ' pomodoro' : ' pomodoros'} />
-        </div>
+        </div>}
         <Field label="Notes">
           <textarea rows={3} value={notes} onInput={(e) => setNotes((e.target as HTMLTextAreaElement).value)} />
         </Field>
         {task && task.due > 0 && due > task.due && Date.now() - task.created > 600_000 && <p class="bad small">Moving the deadline later costs 10 coins.</p>}
         <div class="row gap">
-          <Button type="submit" class="grow">{task ? 'Save' : 'Add task'}</Button>
+          <Button type="submit" class="grow">{task ? 'Save' : exam ? 'Add exam' : 'Add task'}</Button>
           {task && <Button kind="danger" icon="trash" onClick={del} />}
         </div>
       </form>
     </Sheet>
+  );
+}
+
+// ---- Calendar ----------------------------------------------------------------------------------
+
+const dayKey = (ms: number) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+};
+
+/** A month of deadlines and exams. Tap a day to see it and to put something on it. */
+function CalendarPanel({ tasks, onAdd, onEdit }: { tasks: Task[]; onAdd: (kind: '' | 'exam', due: number) => void; onEdit: (t: Task) => void }) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const [month, setMonth] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
+  const [picked, setPicked] = useState(today.getTime());
+  const first = new Date(month);
+  const lead = (first.getDay() + 6) % 7; // Monday first
+  const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const byDay = new Map<string, Task[]>();
+  for (const t of tasks) if (t.due > 0 && t.kind !== 'goal' && t.kind !== 'coach') {
+    const k = dayKey(t.due);
+    byDay.set(k, [...(byDay.get(k) ?? []), t]);
+  }
+  const cells = Array.from({ length: lead + days }, (_, i) => (i < lead ? null : new Date(month.getFullYear(), month.getMonth(), i - lead + 1)));
+  const sel = byDay.get(dayKey(picked)) ?? [];
+  const pickedDate = new Date(picked);
+  const isPast = picked < today.getTime();
+  return (
+    <Panel title="Calendar" action={
+      <div class="row gap">
+        <button class="icon-btn subtle" aria-label="Previous month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}><Icon name="chevL" size={18} /></button>
+        <b style={{ minWidth: 118, textAlign: 'center' }}>{month.toLocaleDateString([], { month: 'long', year: 'numeric' })}</b>
+        <button class="icon-btn subtle" aria-label="Next month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}><Icon name="chevR" size={18} /></button>
+      </div>
+    }>
+      <div class="cal-wrap">
+      <div class="month">
+        {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <span key={'h' + i} class="month-head">{d}</span>)}
+        {cells.map((d, i) => {
+          if (!d) return <span key={i} />;
+          const list = byDay.get(dayKey(d.getTime())) ?? [];
+          const exam = list.some((t) => t.kind === 'exam');
+          const late = list.some((t) => t.status === 'open' && t.kind === '' && t.due < Date.now());
+          return (
+            <button key={i} class={cls('month-day', d.getTime() === today.getTime() && 'today', d.getTime() === picked && 'on', exam && 'exam', d < today && 'past')} onClick={() => { haptic('tick'); setPicked(d.getTime()); }}>
+              <span>{d.getDate()}</span>
+              <i class="dots">{list.slice(0, 3).map((t) => <b key={t.id} class={t.kind === 'exam' ? 'x' : t.status === 'done' ? 'd' : late ? 'l' : 'o'} />)}</i>
+            </button>
+          );
+        })}
+      </div>
+      <div class="day-list">
+        <div class="row between wrap" style={{ gap: 8 }}>
+          <b>{pickedDate.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</b>
+          {!isPast && (
+            <div class="row gap">
+              <Button small kind="ghost" icon="star" onClick={() => onAdd('exam', new Date(picked).setHours(9, 0, 0, 0))}>Exam</Button>
+              <Button small icon="plus" onClick={() => onAdd('', Math.max(Date.now() + 3600_000, new Date(picked).setHours(18, 0, 0, 0)))}>Task</Button>
+            </div>
+          )}
+        </div>
+        {sel.length === 0 ? <p class="muted small mt-s">Nothing on this day.</p> : (
+          <div class="task-list mt-s">
+            {sel.map((t) => t.kind === 'exam'
+              ? <button key={t.id} class="exam-row" onClick={() => onEdit(t)}><Icon name="star" size={16} /><span class="grow"><b>{t.title}</b><span class="muted small block">Exam · {when(t.due)} · {Math.round((t.est * 25) / 60)} h of study planned</span></span></button>
+              : <TaskRow key={t.id} t={t} />)}
+          </div>
+        )}
+      </div>
+      </div>
+    </Panel>
+  );
+}
+
+/** Exams coming up, and how far the study for each has got. */
+function ExamsPanel({ exams, onEdit }: { exams: Task[]; onEdit: (t: Task) => void }) {
+  const plans = state.value?.coach?.exams ?? [];
+  return (
+    <Panel title="Exams" action={<span class="muted small">The coach raises your daily focus as they get close</span>}>
+      <div class="exam-list">
+        {exams.map((t) => {
+          const p = plans.find((x) => x.id === t.id);
+          const need = t.est * 25;
+          const days = Math.max(0, Math.ceil((t.due - Date.now()) / 86400_000));
+          return (
+            <button key={t.id} class="exam-card" onClick={() => onEdit(t)}>
+              <span class="exam-days"><b>{days}</b><span>{days === 1 ? 'day' : 'days'}</span></span>
+              <span class="grow" style={{ minWidth: 0 }}>
+                <b>{t.title}</b>
+                <span class="muted small block">{when(t.due)}{p ? ` · ${p.perDay} min a day to be ready` : ''}</span>
+                <div class="meter mt-s"><div class="meter-fill" style={{ width: `${Math.min(100, (t.focusMin / Math.max(1, need)) * 100)}%`, background: '#FCC94D' }} /></div>
+                <span class="muted small">{Math.round(t.focusMin / 6) / 10} of {Math.round(need / 6) / 10} hours studied</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </Panel>
   );
 }

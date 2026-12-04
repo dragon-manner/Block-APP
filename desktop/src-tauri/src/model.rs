@@ -54,6 +54,15 @@ pub struct Focus {
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
+pub struct Nudge {
+    pub id: String,
+    pub title: String,
+    pub body: String,
+    pub at: i64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
 pub struct Lockdown {
     pub active: bool,
     pub tasks: Vec<String>,
@@ -73,6 +82,8 @@ pub struct Enforce {
     pub pass_until: i64,
     pub category_overrides: HashMap<String, String>,
     pub armed: bool,
+    /// A reminder to show once as a notification (server enforce.go Nudge). Display only.
+    pub nudge: Option<Nudge>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

@@ -7,6 +7,7 @@ import { Tree } from '../components/Tree';
 import { Forest, tierOf } from '../components/Forest';
 import { skyFor, type Weather } from '../components/Scene';
 import { NextStep } from '../components/Coach';
+import { festivalOn } from '../components/season';
 import { clock, cls, currentPhase, dur, quietActive, reelTotal, swatch, targetInfo } from '../lib';
 import type { SessionRow } from '../types';
 import { TaskRow } from './Tasks';
@@ -57,7 +58,7 @@ export function Today() {
         />
         <div class="hero-text">
           <span class="eyebrow">{new Date(now).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</span>
-          <h1>{greeting()}</h1>
+          <h1>{festivalOn()?.greeting ?? greeting()}</h1>
           <p class="hero-mood">{wx.mood}</p>
         </div>
         <div class="hero-stats">
@@ -160,7 +161,7 @@ function ReelsCard({ total, limit, left, now }: { total: number; limit: number |
 
 function UpNext() {
   const s = state.value!;
-  const open = s.tasks.filter((t) => t.status === 'open');
+  const open = s.tasks.filter((t) => t.status === 'open' && t.kind !== 'exam');
   return (
     <Panel title="Up next" action={<button class="link small" onClick={() => go('tasks')}>All tasks</button>}>
       {open.length === 0 ? (

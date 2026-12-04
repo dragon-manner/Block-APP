@@ -2,6 +2,7 @@ package com.blockapp.android.sync
 
 import android.content.Context
 import android.util.Log
+import com.blockapp.android.util.CoachNotifier
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
@@ -74,6 +75,7 @@ object Policy {
         if (serverNow > 0) skewMs = serverNow - (sentAt + (System.currentTimeMillis() - sentAt) / 2)
         prefs(context).edit().putString(KEY, json.toString()).apply()
         _state.value = e
+        CoachNotifier.maybeNotify(context, json)
     }
 
     private fun strings(a: JSONArray?): Set<String> =

@@ -21,6 +21,17 @@ type Enforce struct {
 	PassUntil  int64             `json:"passUntil"`
 	Categories map[string]string `json:"categoryOverrides"`
 	Armed      bool              `json:"armed"`
+	// Nudge is a reminder every device shows once as a notification (keyed by ID): a missed
+	// checkpoint, and with autoFocus the session the coach is about to start or has started.
+	// Display only: nothing enforces anything from it.
+	Nudge *Nudge `json:"nudge"`
+}
+
+type Nudge struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	At    int64  `json:"at"` // when the coach starts a session on its own; 0 if it won't
 }
 
 type ReelState struct {
@@ -205,6 +216,7 @@ func (s *Server) enforce(u *User, deviceID int64) Enforce {
 		e.Limits = append(e.Limits, ls)
 	}
 	e.Armed = u.Rules.hasRestrictions() || e.Focus != nil || e.Lockdown.Active
+	e.Nudge = s.nudge(u, e.Focus)
 	return e
 }
 
@@ -357,7 +369,9 @@ func (s *Server) focusMinutes(u *User, date string) int {
 
 // penalizeOverdue fires each overdue task's consequence exactly once.
 func (s *Server) penalizeOverdue(u *User) bool {
-	rows, err := s.db.Query(`SELECT id, title FROM tasks WHERE user_id=? AND status='open' AND penalized=0 AND due>0 AND due<?`, u.ID, nowMs())
+	// An exam isn't work that goes overdue: once its day has passed it is simply over.
+	_, _ = s.db.Exec(`UPDATE tasks SET status='done', done_at=due WHERE user_id=? AND kind='exam' AND status='open' AND due>0 AND due<?`, u.ID, nowMs()-6*3600*1000)
+	rows, err := s.db.Query(`SELECT id, title FROM tasks WHERE user_id=? AND kind='' AND status='open' AND penalized=0 AND due>0 AND due<?`, u.ID, nowMs())
 	if err != nil {
 		return false
 	}

@@ -80,10 +80,25 @@ pub struct Engine {
     last_close: Option<(String, Instant)>,
     dir: PathBuf,
     last_save: Instant,
+    /// The last nudge shown, kept on disk so a restart doesn't notify the same one again.
+    last_nudge: String,
 }
 
 pub fn today() -> String {
     Local::now().format("%Y-%m-%d").to_string()
+}
+
+/// A desktop notification, best effort: the coach's reminders (Enforce.nudge). Linux has
+/// notify-send on every desktop Keel supports; elsewhere the in-app card says the same thing.
+fn notify(title: &str, body: &str) {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = std::process::Command::new("notify-send").args(["-a", "Keel", "-u", "critical", title, body]).spawn();
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (title, body);
+    }
 }
 
 pub fn now_ms() -> i64 {
@@ -109,6 +124,7 @@ impl Engine {
             day.hours = vec![0; 24];
         }
         Engine {
+            last_nudge: read("nudge.txt").unwrap_or_default(),
             session, enforce, skew: 0, catalog: Catalog::load(), day, unsent, current: None, ext: None,
             last_sync: 0, sync_error: String::new(), backend: String::new(), tracking: false, autostart: false,
             reels_dirty: false, distraction_since: None, violated: HashSet::new(), last_close: None, dir, last_save: Instant::now(),
@@ -136,6 +152,11 @@ impl Engine {
     pub fn set_enforce(&mut self, e: Enforce, sent_at: i64) {
         // Half the round trip is the best guess at when the server wrote `now`.
         self.skew = e.now - (sent_at + (now_ms() - sent_at) / 2);
+        if let Some(n) = e.nudge.as_ref().filter(|n| !n.id.is_empty() && n.id != self.last_nudge) {
+            self.last_nudge = n.id.clone();
+            let _ = std::fs::write(self.dir.join("nudge.txt"), &n.id);
+            notify(&n.title, &n.body);
+        }
         self.enforce = e;
         let _ = std::fs::write(self.dir.join("enforce.json"), serde_json::to_string(&self.enforce).unwrap_or_default());
     }

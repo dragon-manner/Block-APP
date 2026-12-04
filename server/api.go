@@ -264,9 +264,10 @@ func (s *Server) freshUser(id int64) (*User, error) {
 	b := s.penalizeOverdue(u)
 	c := s.rollover(u)
 	d := s.settleCheckpoints(u)
+	auto := s.autoFocus(u)
 	// Last, so a session or clean day that just settled counts toward its milestone now.
 	ach := s.grantAchievements(u)
-	if a || b || c || d || ach {
+	if a || b || c || d || auto || ach {
 		s.hub.notify(id)
 	}
 	return u, nil
@@ -385,7 +386,7 @@ type Task struct {
 	DoneAt      int64  `json:"doneAt"`
 	Penalized   bool   `json:"penalized"`
 	DebtCleared bool   `json:"debtCleared"`
-	Kind        string `json:"kind"` // '' | goal (a missed focus goal's debt) | coach (a missed checkpoint)
+	Kind        string `json:"kind"` // '' | exam | goal (a missed focus goal's debt) | coach (a missed checkpoint)
 }
 
 func (s *Server) tasks(userID int64, all bool) []Task {
@@ -998,6 +999,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request, a authed) (a
 		Notes string `json:"notes"`
 		Due   int64  `json:"due"`
 		Est   int    `json:"est"`
+		Kind  string `json:"kind"` // '' or 'exam'; the debt kinds are the server's alone
 	}
 	if err := readJSON(r, &req); err != nil {
 		return nil, err
@@ -1006,11 +1008,23 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request, a authed) (a
 	if req.Title == "" {
 		return nil, bad("A task needs a title.")
 	}
+	maxEst := 20
+	switch req.Kind {
+	case "":
+	case "exam":
+		// An exam's est is the study it needs, in 25-minute sessions: up to 100 hours.
+		if req.Due == 0 {
+			return nil, bad("An exam needs a date.")
+		}
+		maxEst = 240
+	default:
+		return nil, bad("kind must be empty or exam")
+	}
 	if req.Due != 0 && req.Due < nowMs() {
 		return nil, bad("The due time is already past.")
 	}
-	res, err := s.db.Exec(`INSERT INTO tasks(user_id, title, notes, due, est, created) VALUES(?,?,?,?,?,?)`,
-		a.UserID, truncate(req.Title, 200), truncate(req.Notes, 2000), req.Due, clampInt(req.Est, 1, 20), nowMs())
+	res, err := s.db.Exec(`INSERT INTO tasks(user_id, title, notes, due, est, created, kind) VALUES(?,?,?,?,?,?,?)`,
+		a.UserID, truncate(req.Title, 200), truncate(req.Notes, 2000), req.Due, clampInt(req.Est, 1, maxEst), nowMs(), req.Kind)
 	if err != nil {
 		return nil, err
 	}
@@ -1059,7 +1073,11 @@ func (s *Server) patchTask(w http.ResponseWriter, r *http.Request, a authed) (an
 		_, _ = s.db.Exec(`UPDATE tasks SET notes=? WHERE id=?`, truncate(*req.Notes, 2000), id)
 	}
 	if req.Est != nil {
-		_, _ = s.db.Exec(`UPDATE tasks SET est=? WHERE id=?`, clampInt(*req.Est, 1, 20), id)
+		maxEst := 20
+		if t.Kind == "exam" {
+			maxEst = 240
+		}
+		_, _ = s.db.Exec(`UPDATE tasks SET est=? WHERE id=?`, clampInt(*req.Est, 1, maxEst), id)
 	}
 	if req.Due != nil && *req.Due != t.Due && t.Status == "open" {
 		// Pushing a deadline back is the obvious dodge, so it costs. An overdue task's deadline

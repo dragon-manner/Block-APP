@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -54,6 +55,67 @@ type Coach struct {
 	Focus       int          `json:"focus"`       // today, including the live part of a session
 	Distracting int          `json:"distracting"` // seconds today
 	Lockdown    bool         `json:"lockdown"`    // penalties.coachLockdown
+	AutoFocus   bool         `json:"autoFocus"`   // penalties.autoFocus
+	Exams       []ExamPlan   `json:"exams"`       // open exams in the next three weeks
+	BaseGoal    int          `json:"baseGoal"`    // the rules' goal, before exams raise it
+}
+
+// ExamPlan is one exam the day's goal is raised for: the study it still needs, spread over the
+// days left before it.
+type ExamPlan struct {
+	ID       int64  `json:"id"`
+	Title    string `json:"title"`
+	Due      int64  `json:"due"`
+	DaysLeft int    `json:"daysLeft"`
+	Need     int    `json:"need"` // minutes of study asked for
+	Done     int    `json:"done"` // minutes of focus spent on it
+	PerDay   int    `json:"perDay"`
+}
+
+const examHorizonDays = 21
+
+// autoFocusDelayMs is how long a missed checkpoint's reminder stands before the coach starts a
+// session itself: an hour to start one by choice.
+const autoFocusDelayMs = 60 * 60 * 1000
+
+func (s *Server) examPlans(u *User) []ExamPlan {
+	out := []ExamPlan{}
+	today := u.today()
+	rows, err := s.db.Query(`SELECT id, title, due, est, focus_min FROM tasks WHERE user_id=? AND kind='exam' AND status='open' AND due>? ORDER BY due`, u.ID, nowMs())
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var e ExamPlan
+		var est int
+		_ = rows.Scan(&e.ID, &e.Title, &e.Due, &est, &e.Done)
+		e.DaysLeft = max(1, daysBetween(today, u.dateOf(e.Due)))
+		if e.DaysLeft > examHorizonDays {
+			continue
+		}
+		e.Need = est * 25
+		e.PerDay = roundUp5(int(math.Ceil(float64(max(0, e.Need-e.Done)) / float64(e.DaysLeft))))
+		out = append(out, e)
+	}
+	return out
+}
+
+// dayGoal is the focus the coach holds today to: the rules' goal, raised to what the coming
+// exams need per day. The day's own settlement (missedGoal) still uses the rules' goal alone.
+func (s *Server) dayGoal(u *User) (goal int, set bool, exams []ExamPlan) {
+	goal, set = coachGoal(u)
+	exams = s.examPlans(u)
+	need := 0
+	for _, e := range exams {
+		need += e.PerDay
+	}
+	// An exam raises the bar, not only to its own need: half of it on top of the usual goal,
+	// and never less than all of it.
+	if need > 0 {
+		goal, set = max(need, goal+need/2), true
+	}
+	return goal, set, exams
 }
 
 // Hours of the day and the share of the goal due by each. The day's plan is judged between
@@ -248,7 +310,7 @@ func (s *Server) checkpoints(u *User, goal, have int) []Checkpoint {
 // settleCheckpoints pays or charges each checkpoint once, just after it passes. Called from
 // freshUser under s.mu.
 func (s *Server) settleCheckpoints(u *User) bool {
-	goal, set := coachGoal(u)
+	goal, set, _ := s.dayGoal(u)
 	if !set {
 		return false
 	}
@@ -306,10 +368,11 @@ func hourLabel(h int) string {
 }
 
 func (s *Server) coach(u *User, e Enforce, w Wallet) Coach {
-	goal, set := coachGoal(u)
+	goal, set, exams := s.dayGoal(u)
 	focus := s.liveFocus(u)
 	today := u.today()
-	c := Coach{Goal: goal, GoalSet: set, Focus: focus, Lockdown: u.Rules.Penalties.CoachLockdown}
+	base, _ := coachGoal(u)
+	c := Coach{Goal: goal, GoalSet: set, Focus: focus, Lockdown: u.Rules.Penalties.CoachLockdown, AutoFocus: u.Rules.Penalties.AutoFocus, Exams: exams, BaseGoal: base}
 	c.Distracting = s.distractingSeconds(u, today, today)[today]
 	c.Days = s.coachDays(u, goal)
 	sum, n := 0, 0
@@ -417,6 +480,9 @@ func (s *Server) coach(u *User, e Enforce, w Wallet) Coach {
 			c.Detail += " Miss it and distractions lock until you make it up."
 		}
 		c.Action = focusAct(m, fmt.Sprintf("Start %s", sizeLabel(m)))
+		if len(exams) > 0 {
+			c.Action = CoachAction{Kind: "task", Minutes: min(240, m), TaskID: exams[0].ID, Label: "Study for " + exams[0].Title}
+		}
 	default:
 		rem := goal - focus
 		c.Mood = "behind"
@@ -438,4 +504,99 @@ func sizeLabel(m int) string {
 		return fmt.Sprintf("%dh %dm", m/60, m%60)
 	}
 	return fmt.Sprintf("%d min", m)
+}
+
+// latestMiss is today's most recent missed checkpoint: its ledger time and its ref (date@HH:MM).
+func (s *Server) latestMiss(u *User) (ts int64, ref string) {
+	_ = s.db.QueryRow(`SELECT ts, ref FROM ledger WHERE user_id=? AND reason='coach-miss' AND ref LIKE ? ORDER BY ts DESC LIMIT 1`, u.ID, u.today()+"@%").Scan(&ts, &ref)
+	return
+}
+
+func (s *Server) sessionSince(u *User, ts int64) bool {
+	var n int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE user_id=? AND started>=?`, u.ID, ts).Scan(&n)
+	return n > 0
+}
+
+// catchUp is how long a session should be to get back to the checkpoint that was missed.
+func (s *Server) catchUp(u *User, ref string) int {
+	goal, _, _ := s.dayGoal(u)
+	_, at, _ := strings.Cut(ref, "@")
+	share := 0.9
+	for _, c := range checkpointPlan {
+		if fmt.Sprintf("%02d:00", c.hour) == at {
+			share = c.share
+		}
+	}
+	need := roundUp5(int(math.Ceil(float64(goal) * share)))
+	return clampInt(roundUp5(need-s.liveFocus(u)), 25, 120)
+}
+
+// autoFocus starts the catch-up session itself when a missed checkpoint's reminder has stood
+// for an hour with nothing started. It is a strict session like any other: every device locks
+// distractions, it ends on its own at its end time, and giving up costs what giving up costs.
+// Called from freshUser under s.mu, so the ticker starts it on time with every device asleep.
+func (s *Server) autoFocus(u *User) bool {
+	if !u.Rules.Penalties.AutoFocus {
+		return false
+	}
+	ts, ref := s.latestMiss(u)
+	if ts == 0 || nowMs() < ts+autoFocusDelayMs || s.ledgerCount(u.ID, "coach-auto", ref) > 0 {
+		return false
+	}
+	// Anything started since the reminder (kept, given up or running) was the user answering it.
+	if s.activeFocus(u.ID) != nil || s.sessionSince(u, ts) {
+		return false
+	}
+	// Late in the day there's no time left to catch up in; the day's settlement takes over.
+	if u.now().Hour() >= 23 {
+		return false
+	}
+	mins := s.catchUp(u, ref)
+	start := nowMs()
+	f := FocusState{Mode: "focus", WorkMin: mins, Cycles: 1, Strict: true, Started: start}
+	f.Phases = phasesFor(&f)
+	f.Ends = f.Phases[len(f.Phases)-1].End
+	seed := randSeed()
+	species := s.pickSpecies(u, "", mins, seed)
+	var task int64
+	if ex := s.examPlans(u); len(ex) > 0 {
+		task = ex[0].ID
+	}
+	_, err := s.db.Exec(`INSERT INTO sessions(user_id, device_id, mode, label, task_id, started, ends, work_min, break_min, cycles, strict, categories, seed, species)
+		VALUES(?,0,'focus',?,?,?,?,?,0,1,1,?,?,?)`, u.ID, "Catch-up, started by the coach", task, start, f.Ends, mins, mustJSON(u.Rules.FocusCategories), seed, species)
+	if err != nil {
+		return false
+	}
+	s.addLedger(u.ID, 0, 0, "coach-auto", ref)
+	return true
+}
+
+// nudge is the reminder for right now, if there is one. Every device notifies once per ID.
+func (s *Server) nudge(u *User, f *FocusState) *Nudge {
+	ts, ref := s.latestMiss(u)
+	if ts == 0 {
+		return nil
+	}
+	_, at, _ := strings.Cut(ref, "@")
+	h, _ := strconv.Atoi(strings.TrimSuffix(at, ":00"))
+	if s.ledgerCount(u.ID, "coach-auto", ref) > 0 {
+		if f != nil && f.Started >= ts {
+			return &Nudge{ID: "auto:" + ref, Title: "Focus started",
+				Body: fmt.Sprintf("The coach started %d minutes of focus to catch up on the %s checkpoint. Distractions are locked until %s.", f.WorkMin, hourLabel(h), time.UnixMilli(f.Ends).In(u.loc).Format("3:04 PM"))}
+		}
+		return nil
+	}
+	if s.activeFocus(u.ID) != nil || s.sessionSince(u, ts) || nowMs() > ts+autoFocusDelayMs+15*60*1000 {
+		return nil
+	}
+	mins := s.catchUp(u, ref)
+	n := &Nudge{ID: "miss:" + ref, Title: "You need to focus"}
+	if u.Rules.Penalties.AutoFocus {
+		n.At = ts + autoFocusDelayMs
+		n.Body = fmt.Sprintf("You missed the %s checkpoint. Start %d minutes now, or Keel starts it for you at %s.", hourLabel(h), mins, time.UnixMilli(n.At).In(u.loc).Format("3:04 PM"))
+	} else {
+		n.Body = fmt.Sprintf("You missed the %s checkpoint. %d minutes of focus now gets you back on pace.", hourLabel(h), mins)
+	}
+	return n
 }

@@ -12,9 +12,9 @@ const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 // round or a lockdown anything looser waits for it to end (server putRules), so picking Gentle
 // mid-lockdown changes nothing until the lockdown is worked off.
 const PRESETS: { id: string; name: string; sub: string; p: Penalties }[] = [
-  { id: 'gentle', name: 'Gentle', sub: 'Small costs, no lockdowns', p: { overdueReels: 3, overdueCoins: 10, giveUpCoins: 5, giveUpReels: 2, missedGoalCoins: 10, missedGoalReels: 2, breaksLost: 5, escalate: false, lockdown: false, goalLockdown: false, coachLockdown: false } },
-  { id: 'firm', name: 'Firm', sub: 'Overdue tasks lock down', p: { overdueReels: 5, overdueCoins: 15, giveUpCoins: 10, giveUpReels: 3, missedGoalCoins: 20, missedGoalReels: 5, breaksLost: 10, escalate: true, lockdown: true, goalLockdown: false, coachLockdown: false } },
-  { id: 'harsh', name: 'Harsh', sub: 'Missed goals and checkpoints lock down', p: { overdueReels: 10, overdueCoins: 40, giveUpCoins: 25, giveUpReels: 5, missedGoalCoins: 40, missedGoalReels: 10, breaksLost: 20, escalate: true, lockdown: true, goalLockdown: true, coachLockdown: true } },
+  { id: 'gentle', name: 'Gentle', sub: 'Small costs, no lockdowns', p: { overdueReels: 3, overdueCoins: 10, giveUpCoins: 5, giveUpReels: 2, missedGoalCoins: 10, missedGoalReels: 2, breaksLost: 5, escalate: false, lockdown: false, goalLockdown: false, coachLockdown: false, autoFocus: false } },
+  { id: 'firm', name: 'Firm', sub: 'Overdue tasks lock down', p: { overdueReels: 5, overdueCoins: 15, giveUpCoins: 10, giveUpReels: 3, missedGoalCoins: 20, missedGoalReels: 5, breaksLost: 10, escalate: true, lockdown: true, goalLockdown: false, coachLockdown: false, autoFocus: false } },
+  { id: 'harsh', name: 'Harsh', sub: 'Missed goals and checkpoints lock down', p: { overdueReels: 10, overdueCoins: 40, giveUpCoins: 25, giveUpReels: 5, missedGoalCoins: 40, missedGoalReels: 10, breaksLost: 20, escalate: true, lockdown: true, goalLockdown: true, coachLockdown: true, autoFocus: true } },
 ];
 const samePenalties = (a: Penalties, b: Penalties) => (Object.keys(b) as (keyof Penalties)[]).every((k) => a[k] === b[k]);
 
@@ -124,6 +124,7 @@ export function Limits() {
           sub={`Sessions block ${r.focusCategories.map(categoryName).join(', ').toLowerCase() || 'nothing'}`}>
           <div class="row between"><span>Daily goal<span class="muted small block">Hit it: +25 coins, +10 min. Miss it: see Consequences.</span></span><Stepper value={r.dailyFocusGoal} onChange={(v) => set((x) => { x.dailyFocusGoal = v; })} min={0} max={600} step={25} suffix="m" /></div>
           <Toggle on={r.penalties.coachLockdown} onChange={(v) => set((x) => { x.penalties.coachLockdown = v; })} label="Hold me to the coach's checkpoints" sub="30% of the goal by noon, 65% by 4 PM, 90% by 8 PM. Miss one and distractions lock on every device until a 25-minute session makes it up." />
+          <Toggle on={r.penalties.autoFocus} onChange={(v) => set((x) => { x.penalties.autoFocus = v; })} label="Start focus for me if I ignore it" sub="Miss a checkpoint and every device reminds you. An hour later, if nothing has started, Keel starts a strict session long enough to catch up." />
           <span class="muted small">A session blocks:</span>
           <Chips multi options={distractingCategories().map((c) => ({ value: c, label: categoryName(c) }))} value={r.focusCategories} onChange={(v) => set((x) => { x.focusCategories = v; })} />
         </Rule>

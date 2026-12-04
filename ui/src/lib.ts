@@ -73,7 +73,9 @@ export function targetInfo(id: string, fallbackName = ''): { id: string; name: s
   if (!hit) {
     const m = catalogMatch(id);
     const name = guessName(id, fallbackName);
-    if (m) hit = { name: isBrowserId(id) ? name : name || m.name, category: m.category, known: true };
+    // A matched target names the row, so the phone's Clock and the catalog's Clock & alarms
+    // read as one thing; only browsers keep their own name (they match no target anyway).
+    if (m) hit = { name: m.name, category: m.category, known: true };
     else if (isBrowserId(id)) hit = { name: id.startsWith('desktop:') ? `${name} (no site named)` : name, category: 'browsing', known: false };
     else if (SYSTEM_HINTS.test(id.split(':').slice(1).join(':').toLowerCase())) hit = { name, category: 'system', known: false };
     else hit = { name, category: 'other', known: false };

@@ -43,6 +43,9 @@ type Penalties struct {
 	// CoachLockdown: a missed coach checkpoint (coach.go: by noon, 4 PM and 8 PM a share of the
 	// focus goal must be done) locks distractions until a 25-minute session makes it up.
 	CoachLockdown bool `json:"coachLockdown"`
+	// AutoFocus: an hour after a missed checkpoint with no session started, the coach starts a
+	// strict one on its own, long enough to catch up (coach.go autoFocus).
+	AutoFocus bool `json:"autoFocus"`
 }
 
 type Taper struct {
@@ -202,6 +205,7 @@ func tighten(cur, req Rules, distracting map[string]bool) (eff Rules, pending bo
 	p.GoalLockdown = cur.Penalties.GoalLockdown || req.Penalties.GoalLockdown
 	p.Escalate = cur.Penalties.Escalate || req.Penalties.Escalate
 	p.CoachLockdown = cur.Penalties.CoachLockdown || req.Penalties.CoachLockdown
+	p.AutoFocus = cur.Penalties.AutoFocus || req.Penalties.AutoFocus
 	p.BreaksLost = max(cur.Penalties.BreaksLost, req.Penalties.BreaksLost)
 
 	// Lowering the focus goal shrinks what a missed goal is judged against, so with a goal

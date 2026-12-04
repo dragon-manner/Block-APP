@@ -2,6 +2,7 @@
     <string name="app_name">Keel</string>
     <string name="accessibility_service_description">Closes apps and reel viewers when your Keel limits, focus sessions or quiet hours say so, on this phone as on your other devices. Also counts the short videos (reels, shorts) you scroll through so one daily reel limit can cover every device.</string>
     <string name="guard_notification_channel_name">Keel guard</string>
+    <string name="coach_channel_name">Focus reminders</string>
     <string name="guard_notification_title">Keel is enforcing your limits</string>
     <string name="guard_notification_text">Keeps focus sessions and limits enforced. Tap to open Keel.</string>
 </resources>

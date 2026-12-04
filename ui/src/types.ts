@@ -5,7 +5,7 @@ export type Quiet = { enabled: boolean; from: string; to: string; blockReels: bo
 export type Penalties = {
   overdueReels: number; overdueCoins: number; lockdown: boolean; giveUpCoins: number; giveUpReels: number;
   missedGoalCoins: number; missedGoalReels: number; goalLockdown: boolean; escalate: boolean; breaksLost: number;
-  coachLockdown: boolean;
+  coachLockdown: boolean; autoFocus: boolean;
 };
 export type Taper = { enabled: boolean; goal: number; weeklyDrop: number; started: string };
 export type Rules = {
@@ -36,6 +36,7 @@ export type Enforce = {
   passUntil: number;
   categoryOverrides: Record<string, string>;
   armed: boolean;
+  nudge: { id: string; title: string; body: string; at: number } | null;
 };
 
 export type UsageRow = { target: string; name: string; seconds: number; opens: number; reels: number; byDevice: Record<string, number> };
@@ -49,7 +50,7 @@ export type DaySummary = {
 export type Task = {
   id: number; title: string; notes: string; due: number; est: number; focusMin: number;
   status: 'open' | 'done'; created: number; doneAt: number; penalized: boolean; debtCleared: boolean;
-  kind: '' | 'goal' | 'coach';
+  kind: '' | 'exam' | 'goal' | 'coach';
 };
 
 export type Wallet = {
@@ -69,6 +70,8 @@ export type Coach = {
   mood: 'locked' | 'focusing' | 'behind' | 'onTrack' | 'ahead' | 'done' | 'rest';
   headline: string; detail: string; action: { kind: 'focus' | 'break' | 'task' | 'none'; minutes: number; taskId: number; label: string };
   checkpoints: Checkpoint[]; goal: number; goalSet: boolean; focus: number; distracting: number; lockdown: boolean;
+  autoFocus: boolean; baseGoal: number;
+  exams: { id: number; title: string; due: number; daysLeft: number; need: number; done: number; perDay: number }[];
 };
 export type Device = { id: number; name: string; platform: string; lastSeen: number; status: any; online: boolean };
 

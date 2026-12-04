@@ -3,6 +3,7 @@ import { haptic } from '../bridge';
 import { go } from '../nav';
 import { Button, Icon, Ring } from './ui';
 import type { Coach } from '../types';
+import { plural } from '../lib';
 
 // The coach (server/coach.go), drawn rather than written: a ring for today's focus against the
 // goal, one short line saying what to do next, and the day as a path with its three
@@ -84,6 +85,7 @@ export function NextStep() {
   if (!c) return null;
   const m = moodOf(c.mood);
   const line = coachLine(c);
+  const nudge = state.value?.enforce.nudge;
   return (
     <section class="panel next" style={{ '--mood': m.color } as any}>
       <Ring value={c.focus} max={Math.max(1, c.goal)} size={innerWidth < 640 ? 92 : 118} stroke={innerWidth < 640 ? 9 : 11} color={m.color}>
@@ -94,6 +96,12 @@ export function NextStep() {
         <span class="next-mood"><i />{m.label}</span>
         <h2>{line.title}</h2>
         <p class="next-sub">{line.sub}</p>
+        {(nudge?.at || c.exams?.length > 0) && (
+          <div class="next-tags">
+            {nudge && nudge.at > Date.now() && <span class="next-tag warn"><Icon name="clock" size={13} /> Starts on its own at {new Date(nudge.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>}
+            {c.exams?.slice(0, 2).map((x) => <span key={x.id} class="next-tag"><Icon name="star" size={13} /> {x.title} in {plural(x.daysLeft, 'day')}</span>)}
+          </div>
+        )}
         <div class="next-actions">
           {c.action.kind !== 'none' && (
             <Button icon={c.action.kind === 'break' ? 'coffee' : 'play'} onClick={runCoachAction}>

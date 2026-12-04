@@ -29,13 +29,20 @@ export const TIERS = [
 ];
 export const tierOf = (n: number) => [...TIERS].reverse().find((t) => n >= t.min)!;
 
-/** The week's weather: sun for a good week, rain where trees withered, fog over bare ground. */
-export function forestWeather(grown: number, withered: number, month = new Date().getMonth()): Weather {
+/** The week's weather, from how it went: storm and rain where trees withered, fog over bare
+ *  ground, wind and sun as it fills, golden light (or the northern lights at night) for a big
+ *  week. The seed picks between equal moods so neighbouring weeks don't all look the same. */
+export function forestWeather(grown: number, withered: number, month = new Date().getMonth(), seed = 0, night = false): Weather {
   const winter = month === 11 || month <= 1;
+  const monsoon = month >= 5 && month <= 8;
+  const pick = <T,>(xs: T[]) => xs[Math.abs(seed) % xs.length];
   if (grown + withered === 0) return 'fog';
   if (withered >= Math.max(2, grown * 0.4)) return 'storm';
-  if (withered > 0) return winter ? 'snow' : 'rain';
-  return grown >= 3 ? 'clear' : 'cloudy';
+  if (withered > 0) return winter ? 'snow' : monsoon ? 'rain' : pick(['rain', 'drizzle'] as Weather[]);
+  if (grown >= 12) return night ? 'aurora' : 'golden';
+  if (grown >= 6) return pick(['clear', 'clear', 'windy'] as Weather[]);
+  if (grown >= 3) return pick(['clear', 'windy', 'cloudy'] as Weather[]);
+  return monsoon ? 'drizzle' : 'cloudy';
 }
 
 export const WEATHER_WORDS: Record<Weather, string> = {
@@ -45,6 +52,10 @@ export const WEATHER_WORDS: Record<Weather, string> = {
   snow: 'Snow over withered trees',
   storm: 'Storm: too many trees withered',
   fog: 'Fog over bare ground',
+  windy: 'A good breeze',
+  drizzle: 'A light drizzle',
+  golden: 'Golden light: a big week',
+  aurora: 'Northern lights: a big week',
 };
 
 const GROUND: Record<Sky, [string, string, string]> = {
@@ -96,7 +107,7 @@ export function Forest({ sessions, seed, onPick, compact, animate, label, sky = 
   const W = width, H = height, CX = W / 2, CY = H - 54, RX = W / 2 - 14;
   const list = [...sessions].sort((a, b) => a.started - b.started);
   const grown = list.filter((x) => x.status === 'completed').length;
-  const wx = weather ?? forestWeather(grown, list.length - grown);
+  const wx = weather ?? forestWeather(grown, list.length - grown, new Date().getMonth(), seed, sky === 'night');
   const pts = spots(list.length, seed, CX, CY, RX);
   // Wide scenes (the Today hero) spread the island, so trees scale up with it.
   const base = (list.length > 36 ? 58 : list.length > 18 ? 70 : list.length > 10 ? 82 : 92) * Math.min(1.35, Math.max(1, W / 520));
