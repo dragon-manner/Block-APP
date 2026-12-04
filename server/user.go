@@ -108,6 +108,15 @@ func (s *Server) addLedger(userID int64, coins, xp int, reason, ref string) {
 // addLedgerB also moves earned break minutes. Earnings stop at breakBankCap and losses at zero,
 // and the row records what actually moved, so the bank is always SUM(brk) and never negative.
 func (s *Server) addLedgerB(userID int64, coins, xp, brk int, reason, ref string) int {
+	return s.addLedgerJ(userID, coins, xp, brk, s.jarFor(userID, reason, coins, ref), reason, ref)
+}
+
+// addLedgerJ is addLedgerB with the wish jar's rupees given outright instead of derived from the
+// reason (jarFor). The jar clamps at zero the same way the bank does, so it is always SUM(jar).
+func (s *Server) addLedgerJ(userID int64, coins, xp, brk, jar int, reason, ref string) int {
+	if jar < 0 {
+		jar = -min(-jar, s.jarBalance(userID))
+	}
 	if brk != 0 {
 		bank := s.breakBank(userID)
 		if brk > 0 {
@@ -116,7 +125,7 @@ func (s *Server) addLedgerB(userID int64, coins, xp, brk int, reason, ref string
 			brk = -min(-brk, bank)
 		}
 	}
-	_, _ = s.db.Exec(`INSERT INTO ledger(user_id, ts, coins, xp, brk, reason, ref) VALUES(?,?,?,?,?,?,?)`, userID, nowMs(), coins, xp, brk, reason, ref)
+	_, _ = s.db.Exec(`INSERT INTO ledger(user_id, ts, coins, xp, brk, jar, reason, ref) VALUES(?,?,?,?,?,?,?,?)`, userID, nowMs(), coins, xp, brk, jar, reason, ref)
 	return brk
 }
 

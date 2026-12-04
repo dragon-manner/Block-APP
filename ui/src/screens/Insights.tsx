@@ -5,7 +5,8 @@ import { api, apiCached, catalog, deviceNames, state } from '../api';
 import { go } from '../nav';
 import { Bars, Button, Count, Empty, Icon, Legend, PageHead, Panel, Seg, Sheet, Split } from '../components/ui';
 import { Flow, Stat, Treemap, Trend, Wheel, through, type ColSeg, type FlowNode, type FlowPath, type WheelGroup } from '../components/charts';
-import { Forest } from '../components/Forest';
+import { GroveScene, weekOf } from './Grove';
+import { tierOf } from '../components/Forest';
 import { Tree } from '../components/Tree';
 import { BUCKETS, addDays, bucketOf, catInk, categoryName, cls, dateLabel, deviceFill, deviceInk, dur, plural, swatch, swatchText, targetInfo, type Bucket } from '../lib';
 import type { DaySummary, SessionRow, UsageRow } from '../types';
@@ -754,6 +755,9 @@ function PeriodView({ days, onPickDay }: { days: number; onPickDay: (d: string) 
   if (bestFocus?.focusMin) notes.push({ big: dur(bestFocus.focusMin * 60), text: `of focus on ${dateLabel(bestFocus.date, 'long')}, the best day.` });
   if (hourTot[peak] > 0) notes.push({ big: hourName(peak), text: `is the heaviest hour on an average day.` });
   const grown = trees.filter((t) => t.status === 'completed');
+  const wk = weekOf(Date.now());
+  const week = trees.filter((t) => weekOf(t.started) === wk);
+  const weekGrown = week.filter((t) => t.status === 'completed').length;
   const resultClass: Record<string, string> = { clean: 'clean', frozen: 'frozen', broken: 'broken', free: 'free', nodata: '' };
   // A period with under half its days recorded (before Keel was installed) isn't a fair
   // comparison: it read as +213% against a week that was mostly missing.
@@ -821,9 +825,12 @@ function PeriodView({ days, onPickDay }: { days: number; onPickDay: (d: string) 
       </Panel>
       <div class="grid-2">
         <Panel title="Focus grove" action={<button class="link small" onClick={() => go('grove')}>Grove</button>}>
+          {/* The Grove's own forest for this week, so both screens show the same trees in the
+              same places. The bars below still cover the whole period. */}
           <div class="forest" style={{ border: 0 }}>
-            <Forest compact animate sessions={trees} seed={days * 7919} />
+            <GroveScene sessions={week} week={wk} onPick={() => go('grove')} />
           </div>
+          <p class="muted small mt-s">This week: {weekGrown} {weekGrown === 1 ? 'tree' : 'trees'}, {tierOf(weekGrown).name.toLowerCase()}.</p>
           <div class="mt-s">
             <Bars bars={list.map((d) => [['f', d.focusMin, 'var(--good)']] as [string, number, string][])} labels={list.map(label)} height={90} onPick={(i) => onPickDay(list[i].date)} format={(v) => `${v} min`} goal={state.value!.rules.dailyFocusGoal || undefined} />
           </div>

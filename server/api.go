@@ -141,6 +141,11 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/shop", s.auth(s.buy))
 	mux.HandleFunc("POST /api/break", s.auth(s.takeBreak))
 	mux.HandleFunc("POST /api/quests/{id}/claim", s.auth(s.claimQuest))
+	mux.HandleFunc("POST /api/wishes", s.auth(s.addWish))
+	mux.HandleFunc("PATCH /api/wishes/{id}", s.auth(s.patchWish))
+	mux.HandleFunc("DELETE /api/wishes/{id}", s.auth(s.deleteWish))
+	mux.HandleFunc("POST /api/wishes/{id}/claim", s.auth(s.claimWish))
+	mux.HandleFunc("POST /api/chest", s.auth(s.openChest))
 	mux.HandleFunc("GET /api/devices", s.auth(s.devices))
 	mux.HandleFunc("PATCH /api/devices/{id}", s.auth(s.patchDevice))
 	mux.HandleFunc("DELETE /api/devices/{id}", s.auth(s.deleteDevice))
@@ -480,6 +485,8 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request, a authed) (any, e
 		"wallet":      wallet,
 		"shop":        s.shop(u, e),
 		"quests":      s.quests(u),
+		"wishes":      s.wishes(u, wallet),
+		"chest":       s.chest(u),
 		"species":     s.species(u, wallet.Level),
 		// Display only, so it stays out of Enforce: no device enforces anything by species.
 		"focusSpecies": focusSpecies,
@@ -870,17 +877,17 @@ func (s *Server) grove(w http.ResponseWriter, r *http.Request, a authed) (any, e
 
 func (s *Server) ledger(w http.ResponseWriter, r *http.Request, a authed) (any, error) {
 	out := []map[string]any{}
-	rows, err := s.db.Query(`SELECT ts, coins, xp, brk, reason, ref FROM ledger WHERE user_id=? ORDER BY id DESC LIMIT 100`, a.UserID)
+	rows, err := s.db.Query(`SELECT ts, coins, xp, brk, jar, reason, ref FROM ledger WHERE user_id=? ORDER BY id DESC LIMIT 100`, a.UserID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var ts int64
-		var c, x, b int
+		var c, x, b, j int
 		var reason, ref string
-		_ = rows.Scan(&ts, &c, &x, &b, &reason, &ref)
-		out = append(out, map[string]any{"ts": ts, "coins": c, "xp": x, "breaks": b, "reason": reason, "ref": ref})
+		_ = rows.Scan(&ts, &c, &x, &b, &j, &reason, &ref)
+		out = append(out, map[string]any{"ts": ts, "coins": c, "xp": x, "breaks": b, "jar": j, "reason": reason, "ref": ref})
 	}
 	return map[string]any{"entries": out}, nil
 }

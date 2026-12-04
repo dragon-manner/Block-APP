@@ -4,7 +4,7 @@ import { haptic } from '../bridge';
 import { go } from '../nav';
 import { Button, Count, Icon, PageHead, Panel, Sheet } from '../components/ui';
 import { Stat } from '../components/charts';
-import { Forest, TIERS, WEATHER_WORDS, forestWeather, tierOf } from '../components/Forest';
+import { Forest, TIERS, WEATHER_WORDS, forestWeather, layout, posOf, tierOf, type Arrange } from '../components/Forest';
 import { skyFor } from '../components/Scene';
 import { Tree, speciesFor, speciesName } from '../components/Tree';
 import { cls, dur } from '../lib';
@@ -93,6 +93,26 @@ export function QuestRow({ q }: { q: Quest }) {
   );
 }
 
+/** A week's forest exactly as the Grove draws it: the same trees, spots, size, sky and live
+ *  weather. Insights shows this too; drawing its own from the last N days with another seed
+ *  and size made "the grove" look different on every screen. */
+export function GroveScene({ sessions, week, onPick, arrange }: { sessions: SessionRow[]; week: string; onPick?: (s: SessionRow) => void; arrange?: Arrange }) {
+  const thisWeek = week === weekOf(Date.now());
+  const lw = live.value;
+  const grown = sessions.filter((x) => x.status === 'completed').length;
+  const words = WEATHER_WORDS[forestWeather(grown, sessions.length - grown, new Date().getMonth(), weekSeed(week), thisWeek && skyFor() === 'night')];
+  return (
+    <Forest
+      key={week} sessions={sessions} seed={weekSeed(week)} onPick={onPick} sky={thisWeek ? skyFor() : 'day'}
+      width={innerWidth >= 760 ? 640 : 420} height={innerWidth >= 760 ? 300 : 320}
+      weather={thisWeek && lw ? lw.weather : undefined}
+      ground={thisWeek && lw ? { dryness: lw.dryness, wet: lw.wet, wind: lw.wind, snow: lw.weather === 'snow' } : null}
+      arrange={arrange}
+      label={`${grown} trees, week of ${weekLabel(week)}. ${words}.`}
+    />
+  );
+}
+
 export function Grove() {
   const s = state.value!;
   const [list, setList] = useState<SessionRow[] | null>(null);
@@ -109,10 +129,20 @@ export function Grove() {
     if (moving === null) return;
     const id = moving;
     const pos = `${x.toFixed(3)},${y.toFixed(3)}`;
-    setList((l) => l?.map((t) => (t.id === id ? { ...t, pos } : t)) ?? l);
+    // Pin every other tree of the week where it stands now. Their spots are worked out around
+    // the hand-placed ones, so without this, moving one tree shuffled the rest of the week.
+    const spots = layout(cur, weekSeed(week));
+    const pin = cur.filter((t) => t.id !== id && !t.pos).map((t) => ({ id: t.id, p: spots.get(t.id)! }));
+    const pinned = new Map(pin.map(({ id, p }) => [id, posOf(p)]));
+    setList((l) => l?.map((t) => (t.id === id ? { ...t, pos } : pinned.has(t.id) ? { ...t, pos: pinned.get(t.id) } : t)) ?? l);
     haptic('success');
     setMoving(null);
-    try { await api('PUT', `/sessions/${id}/pos`, { x, y }); } catch { say("Couldn't save where it grows", 'bad'); }
+    try {
+      await Promise.all([
+        ...pin.map(({ id, p }) => api('PUT', `/sessions/${id}/pos`, { x: (p.x + 1) / 2, y: (p.y + 1) / 2 })),
+        api('PUT', `/sessions/${id}/pos`, { x, y }),
+      ]);
+    } catch { say("Couldn't save where it grows", 'bad'); }
   };
   useEffect(() => {
     return apiCached<any>('/grove?days=371', (d) => setList(d.sessions));
@@ -146,13 +176,9 @@ export function Grove() {
       </div>
 
       <div class="forest">
-        <Forest
-          key={week} sessions={cur} seed={weekSeed(week)} onPick={setPick} sky={week === thisWeek ? skyFor() : 'day'}
-          width={innerWidth >= 760 ? 640 : 420} height={innerWidth >= 760 ? 300 : 320}
-          weather={week === thisWeek && lw ? lw.weather : undefined}
-          ground={week === thisWeek && lw ? { dryness: lw.dryness, wet: lw.wet, wind: lw.wind, snow: lw.weather === 'snow' } : null}
+        <GroveScene
+          sessions={cur} week={week} onPick={setPick}
           arrange={arranging ? { selected: moving, onSelect: (id) => { haptic('tick'); setMoving(id); }, onPlace: plant } : undefined}
-          label={`${grown.length} trees, week of ${weekLabel(week)}. ${WEATHER_WORDS[forestWeather(grown.length, cur.length - grown.length, new Date().getMonth(), weekSeed(week), week === thisWeek && skyFor() === 'night')]}.`}
         />
         <div class="forest-head">
           <div>

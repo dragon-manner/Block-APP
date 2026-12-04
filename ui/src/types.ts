@@ -36,7 +36,7 @@ export type Enforce = {
   passUntil: number;
   categoryOverrides: Record<string, string>;
   armed: boolean;
-  nudge: { id: string; title: string; body: string; at: number } | null;
+  nudge: { id: string; title: string; body: string; at: number; level: 1 | 2 | 3 } | null;
 };
 
 export type UsageRow = { target: string; name: string; seconds: number; opens: number; reels: number; byDevice: Record<string, number> };
@@ -56,8 +56,15 @@ export type Task = {
 export type Wallet = {
   coins: number; xp: number; level: number; levelFloor: number; levelNext: number; streak: number; bestStreak: number; freezes: number;
   breaks: number; breakCap: number; breakToday: number; breakDaily: number; offences: number;
+  /** Rupees in the wish jar (server wishes.go). */
+  jar: number;
 };
 export type Quest = { id: string; kind: 'daily' | 'weekly'; title: string; progress: number; goal: number; coins: number; breaks: number; claimed: boolean };
+export type Wish = {
+  id: number; title: string; icon: string; price: number; needStreak: number; needLevel: number;
+  created: number; earned: number; saved: number; ready: boolean;
+};
+export type Chest = { ready: boolean; opened: boolean; coins: number; jar: number; breaks: number; rare: boolean; need: number };
 export type Species = { id: string; name: string; minMin: number; level: number; price: number; owned: boolean };
 export type ShopItem = { id: string; name: string; desc: string; price: number; left: number; disabled: string; kind: 'seed' | 'protect' | 'extra' };
 export type Achievement = {
@@ -87,6 +94,8 @@ export type State = {
   wallet: Wallet;
   shop: ShopItem[];
   quests: Quest[];
+  wishes: Wish[];
+  chest: Chest;
   species: Species[];
   focusSpecies: string;
   devices: Device[];

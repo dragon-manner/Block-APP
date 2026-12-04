@@ -615,7 +615,7 @@ main { min-width: 0; padding: calc(30px + var(--safe-t)) 36px 64px; }
 .ledger-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
 .ledger-row:last-child { border-bottom: 0; }
 .ledger-amt { width: 52px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
-.ledger-brk { width: 54px; text-align: right; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.ledger-brk { min-width: 54px; text-align: right; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .dot-count { font-style: normal; margin-left: 6px; display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: var(--ember); color: #170A03; font-size: 10.5px; font-weight: 800; }
 
 /* Achievements: a trophy case. Round medals carry the tier in their rim; words live in the
@@ -887,3 +887,58 @@ main { min-width: 0; padding: calc(30px + var(--safe-t)) 36px 64px; }
 .cg-cell.dim { opacity: .28; }
 .cg-cell.on { box-shadow: inset 0 0 0 2px #fff; }
 @media (max-width: 640px) { .cgrid { gap: 4px; grid-template-columns: minmax(84px, 1.2fr) repeat(var(--cols), minmax(0, 1fr)); } .cg-cell { min-height: 40px; font-size: 11.5px; border-radius: 11px; } .cg-head, .cg-row { padding: 7px 8px; border-radius: 11px; } }
+
+/* ---- Wish jar, wishes, daily chest (components/Wishes.tsx) ---- */
+.gold { color: var(--gold); }
+.jar-hero { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 22px; align-items: center; background: linear-gradient(135deg, color-mix(in srgb, var(--gold) 11%, var(--surface)), var(--surface) 62%); }
+.jar-art { display: block; }
+.jar-level { transition: y 1s var(--ease), height 1s var(--ease); }
+.jar-amount { font-family: var(--display); font-size: 42px; font-weight: 650; line-height: 1.05; color: var(--gold); font-variant-numeric: tabular-nums; margin: 2px 0 6px; }
+.jar-hero p { margin: 0; }
+.jar-earn { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; font-size: 12px; color: var(--text-2); font-weight: 600; }
+.jar-earn span { display: inline-flex; align-items: center; gap: 5px; }
+@media (max-width: 520px) { .jar-hero { gap: 14px; } .jar-amount { font-size: 32px; } }
+.wish-list { display: flex; flex-direction: column; gap: 8px; }
+.wish { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 16px; background: var(--surface-2); animation: pop .35s var(--spring) both; }
+.wish.ready { box-shadow: inset 0 0 0 1.5px var(--good); }
+.wish-icon { width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; flex-shrink: 0; background: color-mix(in srgb, var(--gold) 16%, transparent); color: var(--gold); }
+.wish.ready .wish-icon, .wish-icon.won { background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good); }
+.wish-top { display: flex; align-items: baseline; gap: 10px; margin-bottom: 7px; }
+.wish-top b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wish-price { font-family: var(--display); font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wish .meter { height: 6px; }
+.wish-needs { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 7px; font-size: 12px; color: var(--text-2); font-weight: 600; }
+.wish-needs span { display: inline-flex; align-items: center; gap: 4px; }
+.wish-needs .met { color: var(--good); }
+.wish-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+@media (max-width: 520px) { .wish { flex-wrap: wrap; } .wish-actions { width: 100%; justify-content: flex-end; margin-top: -4px; } }
+.earned-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.earned-wish { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 14px; background: var(--surface-2); }
+.wish-icons { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.wish-icon-pick { height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--surface-2); color: var(--text-2); transition: background .12s, color .12s; }
+.wish-icon-pick.on { background: color-mix(in srgb, var(--gold) 20%, transparent); color: var(--gold); box-shadow: inset 0 0 0 1.5px var(--gold); }
+.rupee-input { display: flex; align-items: center; gap: 8px; }
+.rupee-input span { font-family: var(--display); font-size: 20px; font-weight: 650; color: var(--gold); }
+.wish-won { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 8px 0 4px; }
+.wish-won h2 { font-size: 24px; }
+.wish-won p { max-width: 340px; margin: 0 0 8px; }
+.wish-won-icon { width: 104px; height: 104px; border-radius: 32px; display: grid; place-items: center; background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good); animation: won .7s var(--spring) both; }
+@keyframes won { 0% { transform: scale(.4) rotate(-12deg); opacity: 0; } 60% { transform: scale(1.08) rotate(3deg); opacity: 1; } }
+.chest { display: flex; align-items: center; gap: 16px; }
+.chest p { margin: 0; }
+.chest-art .chest-lid, .chest-art .chest-loot { transform-box: fill-box; transform-origin: 50% 100%; }
+.chest-art.open .chest-loot { animation: pop .5s var(--spring) .1s both; }
+.chest-art.open .chest-lid { animation: lid .45s var(--spring) both; }
+@keyframes lid { from { transform: translateY(8px) scaleY(.6); } }
+.payout.left { justify-content: flex-start; margin-top: 6px; }
+.payout.left .tag { margin-left: 0; }
+/* The coach's warning ladder (Coach.tsx WarningStrip). */
+.warn-strip { display: flex; align-items: center; gap: 12px; margin: 10px 0 4px; padding: 10px 12px; border-radius: 14px; font-size: 13px; background: color-mix(in srgb, var(--warn) 13%, transparent); color: var(--text); }
+.warn-strip b { color: var(--warn); }
+.warn-strip.last { background: color-mix(in srgb, var(--bad) 15%, transparent); }
+.warn-strip.last b { color: var(--bad); }
+.warn-pips { display: flex; gap: 4px; flex-shrink: 0; }
+.warn-pips i { width: 8px; height: 8px; border-radius: 99px; background: var(--surface-3); }
+.warn-pips i.on { background: var(--warn); }
+.warn-strip.last .warn-pips i.on { background: var(--bad); }
+.warn-at { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; white-space: nowrap; flex-shrink: 0; }

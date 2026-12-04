@@ -3,8 +3,8 @@ import { Butterfly, Deer, Pond, Rabbit, Scene, type Sky, type Weather } from './
 import type { SessionRow } from '../types';
 
 // A week's sessions planted on one island, under a sky that tells you how the week went.
-// Positions come from the week's seed and each tree's index, with a fixed spacing, so a tree
-// planted on Tuesday stays where it is when Friday's trees arrive. Depth is faked by size:
+// Positions come from `layout`: hand-placed trees where the user put them, the rest in clear
+// ground, stable as the week fills. Depth is faked by size:
 // trees further back are smaller and drawn first. Wildlife moves in as the forest grows.
 
 function rng(seed: number) {
@@ -65,25 +65,61 @@ const GROUND: Record<Sky, [string, string, string]> = {
   night: ['#16262A', '#1C3134', '#233C3E'],
 };
 
-function spots(n: number, seed: number, CX: number, CY: number, RX: number) {
+// Tree spacing, in island units (x and y both -1..1 across the ellipse). A tree is far taller
+// than the island is deep, so one standing behind another hides it unless they are apart
+// sideways: SX is about a canopy's width, and SY makes a full front-to-back gap worth only part
+// of that. Measured on the Grove's 640-wide island: a grown canopy is ~0.8 of its tree's size.
+const SX = 0.32, SY = 2.2;
+/** How much smaller trees are drawn once there are many of them (mirrors `base` below). */
+const crowd = (n: number) => (n > 36 ? 0.63 : n > 18 ? 0.76 : n > 10 ? 0.89 : 1);
+
+const parsePos = (pos?: string) => {
+  const m = /^([\d.]+),([\d.]+)$/.exec(pos ?? '');
+  return m ? { x: Number(m[1]) * 2 - 1, y: Number(m[2]) * 2 - 1 } : null;
+};
+
+/** Where each tree of a week stands, in island units, by session id. Trees the user placed by
+ *  hand stay where they were put; every other tree takes, in planting order, the spot that
+ *  clears the trees before it (and every hand-placed one), so a new tree never lands behind or
+ *  inside another. The seeded draw and the planting order make it stable: a tree planted on
+ *  Tuesday is where it was when Friday's arrive, on every device and at every size. When the
+ *  island is too full for any clear spot, it takes the one with the most room. */
+export function layout(sessions: SessionRow[], seed: number) {
+  const list = [...sessions].sort((a, b) => a.started - b.started);
+  const out = new Map<number, { x: number; y: number }>();
+  const taken: { x: number; y: number; w: number }[] = [];
+  for (const [i, s] of list.entries()) {
+    const p = parsePos(s.pos);
+    if (p) {
+      out.set(s.id, p);
+      taken.push({ ...p, w: crowd(i + 1) });
+    }
+  }
   const r = rng(seed);
-  const pts: { x: number; y: number }[] = [];
-  const dmin = 30;
-  for (let i = 0; i < n; i++) {
-    let best = { x: CX, y: CY, d: -1 };
-    for (let k = 0; k < 40; k++) {
+  for (const [i, s] of list.entries()) {
+    if (out.has(s.id)) continue;
+    const w = crowd(i + 1);
+    let best = { x: 0, y: 0, room: -1 };
+    for (let k = 0; k < 80; k++) {
       const a = r() * Math.PI * 2;
       const m = Math.sqrt(r());
-      const x = CX + Math.cos(a) * m * RX * 0.88;
-      const y = CY + Math.sin(a) * m * RY * 0.75;
-      const d = Math.min(Infinity, ...pts.map((p) => Math.hypot(p.x - x, (p.y - y) * 2.2)));
-      if (d > best.d) best = { x, y, d };
-      if (d >= dmin) break;
+      const x = Math.cos(a) * m * 0.94, y = Math.sin(a) * m;
+      let room = Infinity;
+      for (const t of taken) {
+        const sx = SX * (w + t.w) / 2;
+        room = Math.min(room, ((x - t.x) / sx) ** 2 + ((y - t.y) / SY) ** 2);
+      }
+      if (room > best.room) best = { x, y, room };
+      if (room >= 1) break;
     }
-    pts.push({ x: best.x, y: best.y });
+    out.set(s.id, { x: best.x, y: best.y });
+    taken.push({ x: best.x, y: best.y, w });
   }
-  return pts;
+  return out;
 }
+
+/** Island units back to the "x,y" (0..1) a session's pos is stored as. */
+export const posOf = (p: { x: number; y: number }) => `${((p.x + 1) / 2).toFixed(3)},${((p.y + 1) / 2).toFixed(3)}`;
 
 /** A withered session: a low stump, not a bare tree. Full-height grey trees made a week of
  *  give-ups look like a fuller grove than the trees actually grown. Same 100x100 box as a tree. */
@@ -115,18 +151,16 @@ export function Forest({ sessions, seed, onPick, compact, animate, label, sky = 
   const list = [...sessions].sort((a, b) => a.started - b.started);
   const grown = list.filter((x) => x.status === 'completed').length;
   const wx = weather ?? forestWeather(grown, list.length - grown, new Date().getMonth(), seed, sky === 'night');
-  const pts = spots(list.length, seed, CX, CY, RX);
+  const spots = layout(list, seed);
   // Wide scenes (the Today hero) spread the island, so trees scale up with it.
-  const base = (list.length > 36 ? 58 : list.length > 18 ? 70 : list.length > 10 ? 82 : 92) * Math.min(1.35, Math.max(1, W / 520));
-  // A spot the user chose ("x,y" in 0..1 across the island) beats the seeded one.
-  const at = (s: SessionRow, i: number) => {
-    const m = /^([\d.]+),([\d.]+)$/.exec(s.pos ?? '');
-    if (!m) return pts[i];
-    return { x: CX + (Number(m[1]) * 2 - 1) * RX * 0.88, y: CY + (Number(m[2]) * 2 - 1) * RY * 0.75 };
+  const base = 92 * crowd(list.length) * Math.min(1.35, Math.max(1, W / 520));
+  const at = (s: SessionRow) => {
+    const p = spots.get(s.id)!;
+    return { x: CX + p.x * RX * 0.88, y: CY + p.y * RY * 0.75 };
   };
   const placed = list
     .map((s, i) => {
-      const p = at(s, i);
+      const p = at(s);
       const depth = 0.72 + 0.42 * ((p.y - (CY - RY)) / (2 * RY));
       const dead = s.status !== 'completed';
       const size = base * depth * (dead ? 0.62 : 0.78 + 0.32 * Math.min(1, s.minutes / 90));

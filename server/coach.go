@@ -506,10 +506,51 @@ func sizeLabel(m int) string {
 	return fmt.Sprintf("%d min", m)
 }
 
+// A miss is something the coach holds the user to: a checkpoint passed under its share of the
+// goal, or a task whose deadline passed with the task still open. Each one climbs the same
+// ladder (penalties.autoFocus): a warning when it happens, a last warning at warnAgainMs, and at
+// autoFocusDelayMs, with nothing started in between, a strict focus session started by the
+// coach. Every rung is its own nudge id, so every device notifies once per rung.
+type miss struct {
+	ts     int64
+	ref    string // ledger ref of the coach-auto row: "date@HH:MM" or "task:<id>"
+	what   string // "the noon checkpoint" | the task's title
+	taskID int64
+	mins   int
+}
+
+const (
+	warnAgainMs = 30 * 60 * 1000
+	// A miss older than this is left to the day's settlement: a server that was down all
+	// afternoon shouldn't start a session for something from hours ago the moment it's back.
+	missStaleMs = autoFocusDelayMs + 2*60*60*1000
+)
+
 // latestMiss is today's most recent missed checkpoint: its ledger time and its ref (date@HH:MM).
 func (s *Server) latestMiss(u *User) (ts int64, ref string) {
 	_ = s.db.QueryRow(`SELECT ts, ref FROM ledger WHERE user_id=? AND reason='coach-miss' AND ref LIKE ? ORDER BY ts DESC LIMIT 1`, u.ID, u.today()+"@%").Scan(&ts, &ref)
 	return
+}
+
+// currentMiss is the newest of today's missed checkpoint and today's newest overdue task.
+func (s *Server) currentMiss(u *User) *miss {
+	var m *miss
+	if ts, ref := s.latestMiss(u); ts != 0 {
+		_, at, _ := strings.Cut(ref, "@")
+		h, _ := strconv.Atoi(strings.TrimSuffix(at, ":00"))
+		m = &miss{ts: ts, ref: ref, what: "the " + hourLabel(h) + " checkpoint", mins: s.catchUp(u, ref)}
+	}
+	var id, due int64
+	var title string
+	var est, done int
+	// Only plain tasks: an exam just closes, and goal/coach debts are misses already.
+	err := s.db.QueryRow(`SELECT id, title, due, est, focus_min FROM tasks WHERE user_id=? AND kind='' AND status='open' AND due>=? AND due<=? ORDER BY due DESC LIMIT 1`,
+		u.ID, u.dayStart(u.today()), nowMs()).Scan(&id, &title, &due, &est, &done)
+	if err == nil && (m == nil || due > m.ts) {
+		m = &miss{ts: due, ref: fmt.Sprintf("task:%d", id), what: title, taskID: id,
+			mins: clampInt(roundUp5(est*25-done), 25, 60)}
+	}
+	return m
 }
 
 func (s *Server) sessionSince(u *User, ts int64) bool {
@@ -532,71 +573,88 @@ func (s *Server) catchUp(u *User, ref string) int {
 	return clampInt(roundUp5(need-s.liveFocus(u)), 25, 120)
 }
 
-// autoFocus starts the catch-up session itself when a missed checkpoint's reminder has stood
-// for an hour with nothing started. It is a strict session like any other: every device locks
-// distractions, it ends on its own at its end time, and giving up costs what giving up costs.
+// awake: the coach doesn't start sessions at night, when a deadline set for midnight or an
+// 11 PM checkpoint would otherwise lock the phone of someone asleep.
+func awake(u *User) bool {
+	h := u.now().Hour()
+	return h >= 7 && h < 23
+}
+
+// autoFocus starts the catch-up session itself when a miss has had both warnings and nothing
+// was started. It is a strict session like any other: every device locks distractions, it
+// ends on its own at its end time, and giving up costs what giving up costs. A task's session
+// is tied to the task, so its minutes count on it and 25 of them work off its lockdown.
 // Called from freshUser under s.mu, so the ticker starts it on time with every device asleep.
 func (s *Server) autoFocus(u *User) bool {
 	if !u.Rules.Penalties.AutoFocus {
 		return false
 	}
-	ts, ref := s.latestMiss(u)
-	if ts == 0 || nowMs() < ts+autoFocusDelayMs || s.ledgerCount(u.ID, "coach-auto", ref) > 0 {
+	m := s.currentMiss(u)
+	if m == nil || nowMs() < m.ts+autoFocusDelayMs || nowMs() > m.ts+missStaleMs || s.ledgerCount(u.ID, "coach-auto", m.ref) > 0 {
 		return false
 	}
-	// Anything started since the reminder (kept, given up or running) was the user answering it.
-	if s.activeFocus(u.ID) != nil || s.sessionSince(u, ts) {
+	// Anything started since the miss (kept, given up or running) was the user answering it.
+	if s.activeFocus(u.ID) != nil || s.sessionSince(u, m.ts) || !awake(u) {
 		return false
 	}
-	// Late in the day there's no time left to catch up in; the day's settlement takes over.
-	if u.now().Hour() >= 23 {
-		return false
-	}
-	mins := s.catchUp(u, ref)
 	start := nowMs()
-	f := FocusState{Mode: "focus", WorkMin: mins, Cycles: 1, Strict: true, Started: start}
+	f := FocusState{Mode: "focus", WorkMin: m.mins, Cycles: 1, Strict: true, Started: start}
 	f.Phases = phasesFor(&f)
 	f.Ends = f.Phases[len(f.Phases)-1].End
 	seed := randSeed()
-	species := s.pickSpecies(u, "", mins, seed)
-	var task int64
-	if ex := s.examPlans(u); len(ex) > 0 {
-		task = ex[0].ID
+	species := s.pickSpecies(u, "", m.mins, seed)
+	task, label := m.taskID, "Catch-up, started by the coach"
+	if task == 0 {
+		if ex := s.examPlans(u); len(ex) > 0 {
+			task = ex[0].ID
+		}
+	} else {
+		label = truncate("Overdue: "+m.what, 80)
 	}
 	_, err := s.db.Exec(`INSERT INTO sessions(user_id, device_id, mode, label, task_id, started, ends, work_min, break_min, cycles, strict, categories, seed, species)
-		VALUES(?,0,'focus',?,?,?,?,?,0,1,1,?,?,?)`, u.ID, "Catch-up, started by the coach", task, start, f.Ends, mins, mustJSON(u.Rules.FocusCategories), seed, species)
+		VALUES(?,0,'focus',?,?,?,?,?,0,1,1,?,?,?)`, u.ID, label, task, start, f.Ends, m.mins, mustJSON(u.Rules.FocusCategories), seed, species)
 	if err != nil {
 		return false
 	}
-	s.addLedger(u.ID, 0, 0, "coach-auto", ref)
+	s.addLedger(u.ID, 0, 0, "coach-auto", m.ref)
 	return true
 }
 
 // nudge is the reminder for right now, if there is one. Every device notifies once per ID.
 func (s *Server) nudge(u *User, f *FocusState) *Nudge {
-	ts, ref := s.latestMiss(u)
-	if ts == 0 {
+	m := s.currentMiss(u)
+	if m == nil {
 		return nil
 	}
-	_, at, _ := strings.Cut(ref, "@")
-	h, _ := strconv.Atoi(strings.TrimSuffix(at, ":00"))
-	if s.ledgerCount(u.ID, "coach-auto", ref) > 0 {
-		if f != nil && f.Started >= ts {
-			return &Nudge{ID: "auto:" + ref, Title: "Focus started",
-				Body: fmt.Sprintf("The coach started %d minutes of focus to catch up on the %s checkpoint. Distractions are locked until %s.", f.WorkMin, hourLabel(h), time.UnixMilli(f.Ends).In(u.loc).Format("3:04 PM"))}
+	clockAt := func(ms int64) string { return time.UnixMilli(ms).In(u.loc).Format("3:04 PM") }
+	if s.ledgerCount(u.ID, "coach-auto", m.ref) > 0 {
+		if f != nil && f.Started >= m.ts {
+			return &Nudge{ID: "auto:" + m.ref, Level: 3, Title: "Focus started",
+				Body: fmt.Sprintf("Two warnings and nothing started, so the coach started %d minutes of focus for %s. Distractions are locked until %s.", f.WorkMin, m.what, clockAt(f.Ends))}
 		}
 		return nil
 	}
-	if s.activeFocus(u.ID) != nil || s.sessionSince(u, ts) || nowMs() > ts+autoFocusDelayMs+15*60*1000 {
+	now := nowMs()
+	if s.activeFocus(u.ID) != nil || s.sessionSince(u, m.ts) || now > m.ts+autoFocusDelayMs+15*60*1000 {
 		return nil
 	}
-	mins := s.catchUp(u, ref)
-	n := &Nudge{ID: "miss:" + ref, Title: "You need to focus"}
-	if u.Rules.Penalties.AutoFocus {
-		n.At = ts + autoFocusDelayMs
-		n.Body = fmt.Sprintf("You missed the %s checkpoint. Start %d minutes now, or Keel starts it for you at %s.", hourLabel(h), mins, time.UnixMilli(n.At).In(u.loc).Format("3:04 PM"))
-	} else {
-		n.Body = fmt.Sprintf("You missed the %s checkpoint. %d minutes of focus now gets you back on pace.", hourLabel(h), mins)
+	verb := "You missed " + m.what
+	if m.taskID != 0 {
+		verb = fmt.Sprintf("“%s” is overdue", m.what)
 	}
-	return n
+	if !u.Rules.Penalties.AutoFocus {
+		return &Nudge{ID: "miss:" + m.ref, Level: 1, Title: "You need to focus",
+			Body: fmt.Sprintf("%s. %d minutes of focus now gets you back on pace.", verb, m.mins)}
+	}
+	at := m.ts + autoFocusDelayMs
+	if !awake(u) {
+		return &Nudge{ID: "miss:" + m.ref, Level: 1, Title: "You need to focus",
+			Body: fmt.Sprintf("%s. Start %d minutes of focus.", verb, m.mins)}
+	}
+	if now >= m.ts+warnAgainMs {
+		return &Nudge{ID: "last:" + m.ref, Level: 2, At: at, Title: "Last warning",
+			Body: fmt.Sprintf("%s and nothing's started. At %s Keel starts %d minutes of strict focus for you.", verb, clockAt(at), m.mins)}
+	}
+	return &Nudge{ID: "miss:" + m.ref, Level: 1, At: at, Title: "Warning: you need to focus",
+		Body: fmt.Sprintf("%s. Start %d minutes now. If nothing's started by %s, Keel starts it for you.", verb, m.mins, clockAt(at))}
 }

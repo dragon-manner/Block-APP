@@ -32,6 +32,8 @@ type Nudge struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
 	At    int64  `json:"at"` // when the coach starts a session on its own; 0 if it won't
+	// Level is the rung of the ladder (coach.go miss): 1 warning, 2 last warning, 3 started.
+	Level int `json:"level"`
 }
 
 type ReelState struct {
@@ -235,6 +237,7 @@ type Wallet struct {
 	BreakCap   int `json:"breakCap"`   // the bank stops filling here
 	BreakToday int `json:"breakToday"` // minutes spent on breaks today
 	BreakDaily int `json:"breakDaily"` // most that can be spent in a day
+	Jar        int `json:"jar"`        // rupees in the wish jar (wishes.go)
 	Offences   int `json:"offences"`   // multiplier the next penalty will carry
 }
 
@@ -254,6 +257,7 @@ func (s *Server) wallet(u *User) Wallet {
 	w.Level, w.LevelFloor, w.LevelNext = levelFor(w.XP)
 	w.Breaks, w.BreakCap, w.BreakToday, w.BreakDaily = s.breakBank(u.ID), breakBankCap, s.breakSpentToday(u), breakDailyCap
 	w.Offences = s.offenceMult(u)
+	w.Jar = s.jarBalance(u.ID)
 	return w
 }
 

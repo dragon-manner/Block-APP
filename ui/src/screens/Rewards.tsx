@@ -3,13 +3,14 @@ import { act, api, say, serverNow, state } from '../api';
 import { haptic } from '../bridge';
 import { go } from '../nav';
 import { Button, Chips, Count, Icon, Medal, PageHead, Panel, Ring, Seg, Sheet, TIERS, useNow } from '../components/ui';
-import type { Achievement } from '../types';
+import type { Achievement, Wish } from '../types';
+import { ChestCard, WishJar, WishList, WishSheet, rupees } from '../components/Wishes';
 import { Tree } from '../components/Tree';
 import { ago, clock, cls, plural } from '../lib';
 import { ACCENTS, applyAccent, currentAccent } from './accent';
 import { QuestRow } from './Grove';
 
-type Entry = { ts: number; coins: number; xp: number; breaks: number; reason: string; ref: string };
+type Entry = { ts: number; coins: number; xp: number; breaks: number; jar?: number; reason: string; ref: string };
 
 function describe(e: Entry) {
   let ref: any = {};
@@ -31,6 +32,9 @@ function describe(e: Entry) {
     case 'break': return `Took a ${ref.minutes}-minute break`;
     case 'coach-ok': return `Checkpoint met (${e.ref.split('@')[1] ?? ''})`;
     case 'coach-miss': return `Checkpoint missed (${e.ref.split('@')[1] ?? ''})`;
+    case 'coach-auto': return e.ref.startsWith('task:') ? 'Two warnings, then the coach started focus on an overdue task' : 'Two warnings, then the coach started focus';
+    case 'chest': return 'Opened the daily chest';
+    case 'wish': return `Earned a wish: ${ref.title}`;
     default:
       if (e.reason.startsWith('ach:')) return `Achievement: ${e.ref}`;
       if (e.reason.startsWith('quest:')) return `Quest: ${state.value?.quests.find((q) => q.id === e.reason.slice(6))?.title ?? e.reason.slice(6)}`;
@@ -114,9 +118,12 @@ export function Rewards() {
   // A phone shows a row or two of the case; 67 medals in one column was a very long scroll.
   const [everything, setEverything] = useState(innerWidth >= 760);
   const [moreHistory, setMoreHistory] = useState(false);
+  const [wishOpen, setWishOpen] = useState(false);
+  const [editing, setEditing] = useState<Wish | null>(null);
+  const addWish = () => { setEditing(null); setWishOpen(true); };
   useEffect(() => {
     api('GET', '/ledger').then((d) => setLedger(d.entries)).catch(() => {});
-  }, [w.coins, w.xp, w.breaks]);
+  }, [w.coins, w.xp, w.breaks, w.jar]);
 
   const progress = (w.xp - w.levelFloor) / Math.max(1, w.levelNext - w.levelFloor);
   const seeds = s.shop.filter((x) => x.kind === 'seed');
@@ -137,7 +144,15 @@ export function Rewards() {
 
   return (
     <div class="page">
-      <PageHead title="Rewards" sub="Do the work, the rest happens on its own: trophies unlock, checkpoints and quests pay out, misses cost." />
+      <PageHead title="Rewards" sub="Do the work, the rest happens on its own: the jar fills toward what you want, trophies unlock, quests pay out. Misses cost." />
+
+      <WishJar onAdd={addWish} />
+      <WishList onAdd={addWish} onEdit={(x) => { setEditing(x); setWishOpen(true); }} />
+      <WishSheet open={wishOpen} wish={editing} onClose={() => setWishOpen(false)} />
+      <div class="grid-2">
+        <ChestCard />
+        <BreakCard />
+      </div>
 
       <section class="panel level-hero">
         <Ring value={w.xp - w.levelFloor} max={Math.max(1, w.levelNext - w.levelFloor)} size={132} stroke={11} color="var(--lime)">
@@ -215,8 +230,7 @@ export function Rewards() {
         )}
       </Sheet>
 
-      <div class="grid-2">
-        <BreakCard />
+      <div>
         <Panel title="Quests" action={
           <Seg options={[{ value: 'daily', label: <>Today{ready('daily') ? <em class="dot-count">{ready('daily')}</em> : null}</> }, { value: 'weekly', label: <>Week{ready('weekly') ? <em class="dot-count">{ready('weekly')}</em> : null}</> }]} value={questTab} onChange={setQuestTab} />
         }>
@@ -228,19 +242,20 @@ export function Rewards() {
         <div class="earn-lose">
           <div class="earn-col">
             <h4>Earn</h4>
-            <div class="earn-row"><Icon name="focus" size={16} />25 focused minutes<span class="reward"><span>+25</span><span class="good">+5 min</span></span></div>
-            <div class="earn-row"><Icon name="tasks" size={16} />A task on time<span class="reward"><span>+20</span><span class="good">+5 min/pomo</span></span></div>
-            <div class="earn-row"><Icon name="target" size={16} />A coach checkpoint met<span class="reward"><span>+10</span><span class="good">+5 min</span></span></div>
-            <div class="earn-row"><Icon name="target" size={16} />Daily focus goal<span class="reward"><span>+25</span><span class="good">+10 min</span></span></div>
-            <div class="earn-row"><Icon name="star" size={16} />A clean day<span class="reward"><span>+20</span><span class="good">+10 min</span></span></div>
-            <div class="earn-row"><Icon name="rewards" size={16} />An achievement<span class="reward"><span>+25 to 1,000</span><span class="good">+5 to 60 min</span></span></div>
+            <div class="earn-row"><Icon name="focus" size={16} />25 focused minutes<span class="reward"><span>+25</span><span class="good">+5 min</span><span class="gold">₹12</span></span></div>
+            <div class="earn-row"><Icon name="tasks" size={16} />A task on time<span class="reward"><span>+20</span><span class="good">+5 min/pomo</span><span class="gold">₹20+</span></span></div>
+            <div class="earn-row"><Icon name="target" size={16} />A coach checkpoint met<span class="reward"><span>+10</span><span class="good">+5 min</span><span class="gold">₹10</span></span></div>
+            <div class="earn-row"><Icon name="target" size={16} />Daily focus goal<span class="reward"><span>+25</span><span class="good">+10 min</span><span class="gold">₹40</span></span></div>
+            <div class="earn-row"><Icon name="star" size={16} />A clean day<span class="reward"><span>+20</span><span class="good">+10 min</span><span class="gold">₹30</span></span></div>
+            <div class="earn-row"><Icon name="rewards" size={16} />An achievement<span class="reward"><span>+25 to 1,000</span><span class="good">+5 to 60 min</span><span class="gold">up to ₹100</span></span></div>
           </div>
           <div class="earn-col lose">
             <h4>Lose</h4>
-            <div class="earn-row"><Icon name="clock" size={16} />Overdue task<span class="reward"><span class="bad">−{p.overdueCoins * m}</span><span>−{p.overdueReels * m} reels</span></span></div>
-            <div class="earn-row"><Icon name="close" size={16} />Giving up<span class="reward"><span class="bad">−{p.giveUpCoins * m}</span><span>−{p.giveUpReels * m} reels</span></span></div>
-            {s.rules.dailyFocusGoal > 0 && <div class="earn-row"><Icon name="target" size={16} />Missed focus goal<span class="reward"><span class="bad">−{p.missedGoalCoins * m}</span><span>−{p.missedGoalReels * m} reels</span></span></div>}
-            {p.coachLockdown && <div class="earn-row"><Icon name="lock" size={16} />Missed checkpoint<span class="reward"><span class="bad">lockdown</span></span></div>}
+            <div class="earn-row"><Icon name="clock" size={16} />Overdue task<span class="reward"><span class="bad">−{p.overdueCoins * m}</span><span>−{p.overdueReels * m} reels</span><span class="bad">−₹{p.overdueCoins * m}</span></span></div>
+            <div class="earn-row"><Icon name="close" size={16} />Giving up<span class="reward"><span class="bad">−{p.giveUpCoins * m}</span><span>−{p.giveUpReels * m} reels</span><span class="bad">−₹{p.giveUpCoins * m}</span></span></div>
+            {s.rules.dailyFocusGoal > 0 && <div class="earn-row"><Icon name="target" size={16} />Missed focus goal<span class="reward"><span class="bad">−{p.missedGoalCoins * m}</span><span>−{p.missedGoalReels * m} reels</span><span class="bad">−₹{p.missedGoalCoins * m}</span></span></div>}
+            <div class="earn-row"><Icon name="lock" size={16} />Missed checkpoint<span class="reward">{p.coachLockdown && <span class="bad">lockdown</span>}<span class="bad">−₹15</span></span></div>
+            {p.autoFocus && <div class="earn-row"><Icon name="focus" size={16} />Ignore two warnings<span class="reward"><span class="bad">focus starts itself</span></span></div>}
             {p.breaksLost > 0 && <div class="earn-row"><Icon name="coffee" size={16} />Every miss<span class="reward"><span class="bad">−{p.breaksLost} min</span></span></div>}
           </div>
         </div>
@@ -303,7 +318,7 @@ export function Rewards() {
           {ledger.slice(0, moreHistory ? 100 : 10).map((e, i) => (
             <div class="ledger-row" key={i}>
               <span class="grow">{describe(e)}<span class="muted small block">{ago(e.ts)}</span></span>
-              <span class="ledger-brk">{e.breaks ? `${e.breaks > 0 ? '+' : ''}${e.breaks} min` : ''}</span>
+              <span class="ledger-brk">{e.jar ? <span class={e.jar > 0 ? 'gold' : 'bad'}>{e.jar > 0 ? '+' : '−'}{rupees(Math.abs(e.jar))}</span> : null}{e.jar && e.breaks ? ' · ' : ''}{e.breaks ? `${e.breaks > 0 ? '+' : ''}${e.breaks} min` : ''}</span>
               <span class={cls('ledger-amt', e.coins > 0 && 'good', e.coins < 0 && 'bad', e.coins === 0 && 'muted')}>{e.coins > 0 ? '+' : ''}{e.coins}</span>
             </div>
           ))}

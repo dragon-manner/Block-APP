@@ -81,6 +81,11 @@ CREATE TABLE IF NOT EXISTS ledger(
   reason TEXT NOT NULL, ref TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ledger_user ON ledger(user_id, ts);
+CREATE TABLE IF NOT EXISTS wishes(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, title TEXT NOT NULL, icon TEXT NOT NULL DEFAULT 'gift',
+  price INTEGER NOT NULL, need_streak INTEGER NOT NULL DEFAULT 0, need_level INTEGER NOT NULL DEFAULT 0,
+  sort INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, earned INTEGER NOT NULL DEFAULT 0
+);
 `
 
 func openDB(path string) (*sql.DB, error) {
@@ -99,6 +104,7 @@ func openDB(path string) (*sql.DB, error) {
 		{"sessions", "species", "TEXT NOT NULL DEFAULT ''"}, // '' = legacy, drawn from the seed
 		{"tasks", "kind", "TEXT NOT NULL DEFAULT ''"},       // 'goal' = a missed focus goal's debt
 		{"sessions", "pos", "TEXT NOT NULL DEFAULT ''"},     // where the user planted it, "x,y"
+		{"ledger", "jar", "INTEGER NOT NULL DEFAULT 0"},     // rupees into the wish jar, +/-
 	} {
 		if err := addColumn(db, c[0], c[1], c[2]); err != nil {
 			return nil, err

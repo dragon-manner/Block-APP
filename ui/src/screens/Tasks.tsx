@@ -4,7 +4,7 @@ import { haptic } from '../bridge';
 import { go } from '../nav';
 import { Button, Chips, Empty, Field, Icon, PageHead, Panel, Ring, Sheet, Stepper, useNow } from '../components/ui';
 import { clock, cls, plural, when } from '../lib';
-import { CoachHint } from '../components/Coach';
+import { CoachHint, WarningStrip } from '../components/Coach';
 import type { Task } from '../types';
 
 function at(daysAhead: number, h: number, m = 0) {
@@ -116,6 +116,7 @@ export function Tasks() {
   return (
     <div class="page">
       <PageHead title="Tasks" sub="Deadlines with teeth. Finish on time for coins; miss one and it costs you." right={<div class="row gap"><Button kind="ghost" icon="star" onClick={() => setAdding({ kind: 'exam', due: at(7, 9) })}>Add exam</Button><Button icon="plus" onClick={() => setAdding({ kind: '' })}>Add task</Button></div>} />
+      <WarningStrip />
       <CoachHint />
       <section class="panel task-hero">
         <Ring value={doneToday} max={Math.max(1, target)} size={innerWidth < 520 ? 84 : 100} stroke={9} color="var(--lime)">

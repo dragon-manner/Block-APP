@@ -59,6 +59,8 @@ pub struct Nudge {
     pub title: String,
     pub body: String,
     pub at: i64,
+    /// The coach's ladder (server coach.go): 1 warning, 2 last warning, 3 session started.
+    pub level: i64,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]

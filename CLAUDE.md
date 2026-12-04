@@ -173,6 +173,29 @@ particles and festival decorations (lunar dates listed per year; a missing year 
 Today greets with the festival, `<html data-festival>` tints the brand mark. Preview one with
 `localStorage['keel.festival'] = 'diwali'`.
 
+**The wish jar** (`server/wishes.go`, `ui/src/components/Wishes.tsx`): real things the user wants,
+priced in rupees. Every ledger row also moves rupees (`ledger.jar`, derived from the reason in
+`jarFor`, clamped at zero like `brk`): focus, on-time tasks, checkpoints, the goal, clean days,
+quests and achievements fill it; overdue, give-up, missed goal, snooze and missed checkpoints
+drain it; shop purchases never touch it. The jar starts at zero (old rows carry jar=0). Open
+wishes fill in their `sort` order; a wish can also need a streak or level, and can only be made
+harder by editing (`patchWish`). Claiming writes a `wish` row with the price taken out. The
+**daily chest** opens once the day's goal is met: a draw seeded by user + date (`chestDraw`), so
+retries can't reroll it.
+
+**The warning ladder** (`coach.go` `currentMiss`): the newest of today's missed checkpoint and
+today's newest overdue plain task gets a warning (`miss:<ref>`, level 1), a last warning at
++30 min (`last:<ref>`, level 2) and, with `penalties.autoFocus`, a strict session at +60 min
+(`auto:<ref>`, level 3; a task's session is tied to the task). Any session started since the
+miss answers it. Not between 23:00 and 07:00, and not for a miss older than three hours.
+Clients notify once per nudge id, so each rung notifies again; `WarningStrip` shows it.
+
+**Grove layout** (`Forest.tsx` `layout`): spots are in island units, so every view (Today, Grove,
+Insights, past weeks) draws the same week the same way. Hand-placed trees are fixed; the others
+take, in planting order, a seeded spot clear of every tree before them. Moving a tree by hand
+pins the rest of the week first (Grove `plant`), or they'd re-flow around it. Insights draws
+`GroveScene`, the Grove's own component, never its own forest.
+
 **Achievements** (`server/achievements.go`) unlock on their own in `freshUser`, paid once each
 through an `ach:<id>` ledger row (coins, XP, break minutes by tier). IDs are ledger keys: never
 rename one. The UI toasts unlocks newer than the device's `achSeen` pref (`main.tsx`).
