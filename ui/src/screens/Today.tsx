@@ -2,17 +2,29 @@ import { useEffect, useState } from 'preact/hooks';
 import { act, api, serverNow, state } from '../api';
 import { haptic } from '../bridge';
 import { go } from '../nav';
-import { Button, Count, Empty, Meter, Panel, Ring, useNow } from '../components/ui';
+import { Button, Count, Empty, Icon, Meter, Panel, Ring, useNow } from '../components/ui';
 import { Tree } from '../components/Tree';
-import { Forest, forestWeather, tierOf } from '../components/Forest';
-import { skyFor } from '../components/Scene';
-import { Stat } from '../components/charts';
-import { CoachCard } from '../components/Coach';
-import { clock, cls, currentPhase, dur, plural, quietActive, reelTotal, swatch, targetInfo } from '../lib';
+import { Forest, tierOf } from '../components/Forest';
+import { skyFor, type Weather } from '../components/Scene';
+import { NextStep } from '../components/Coach';
+import { clock, cls, currentPhase, dur, quietActive, reelTotal, swatch, targetInfo } from '../lib';
 import type { SessionRow } from '../types';
 import { TaskRow } from './Tasks';
 import { BreakCard } from './Rewards';
 import { QuestRow, weekOf, weekSeed } from './Grove';
+
+function greeting(h = new Date().getHours()) {
+  return h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+}
+
+/** Today's weather over your week's forest: how the day is going, at a glance. */
+function todaysWeather(lockdown: boolean, reelsOut: boolean, focusMin: number, goal: number): { w: Weather; mood: string; rainbow: boolean } {
+  if (lockdown) return { w: 'storm', mood: 'Storm: a lockdown is on until a 25-minute session clears it.', rainbow: false };
+  if (reelsOut) return { w: 'rain', mood: 'Rain: the reel limit is used up until midnight.', rainbow: false };
+  if (goal > 0 && focusMin >= goal) return { w: 'clear', mood: 'Focus goal done. Enjoy the rainbow.', rainbow: true };
+  if (focusMin > 0) return { w: 'clear', mood: `${focusMin} focused minutes so far today.`, rainbow: false };
+  return { w: 'cloudy', mood: 'Overcast. Plant a tree to clear the sky.', rainbow: false };
+}
 
 export function Today() {
   const s = state.value!;
@@ -28,48 +40,38 @@ export function Today() {
   const wk = weekOf(Date.now());
   const mine = week.filter((x) => weekOf(x.started) === wk);
   const grown = mine.filter((x) => x.status === 'completed').length;
-  const withered = mine.length - grown;
   const total = reelTotal(e);
   const limit = e.reels.limit;
   const left = limit === null ? null : Math.max(0, limit - total);
-  const goal = s.rules.dailyFocusGoal;
-  // A server older than the coach sends no `coach`: fall back so Today still renders.
-  const c = s.coach ?? { focus: s.today.focusMin, distracting: 0 };
+  const focusMin = s.coach?.focus ?? s.today.focusMin;
+  const wx = todaysWeather(e.lockdown.active, left === 0, focusMin, s.rules.dailyFocusGoal);
   const wide = innerWidth >= 760;
 
   return (
     <div class="page today">
-      <header class="today-head">
-        <div>
+      <section class="hero">
+        <Forest
+          sessions={mine} seed={weekSeed(wk)} sky={skyFor(new Date(now))} weather={wx.w} rainbow={wx.rainbow}
+          width={wide ? 760 : 420} height={wide ? 250 : 280} onPick={() => go('grove')}
+          label={`This week's forest: ${grown} trees. ${wx.mood}`}
+        />
+        <div class="hero-text">
           <span class="eyebrow">{new Date(now).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</span>
-          <h1>Today</h1>
+          <h1>{greeting()}</h1>
+          <p class="hero-mood">{wx.mood}</p>
         </div>
-        <span class="muted small">{s.devices.filter((d) => d.online).length} of {s.devices.length} devices online</span>
-      </header>
+        <div class="hero-stats">
+          <button onClick={() => go('rewards')}><Icon name="coffee" size={15} /><b><Count value={s.wallet.breaks} /></b> min free</button>
+          <button onClick={() => go('rewards')}><Icon name="coin" size={15} /><b><Count value={s.wallet.coins} /></b></button>
+          <button onClick={() => go('rewards')}><Icon name="flame" size={15} /><b>{s.wallet.streak}</b> day streak</button>
+          <button onClick={() => go('insights')}><Icon name="clock" size={15} /><b>{dur(s.today.seconds)}</b> today</button>
+          <button onClick={() => go('grove')}><Icon name="grove" size={15} /><b>{grown}</b> {tierOf(grown).name.toLowerCase()}</button>
+        </div>
+      </section>
 
-      <CoachCard />
-
-      <div class="kpis" style={{ '--n': 5 } as any}>
-        <Stat label="Focus" sub={goal ? `${Math.max(0, goal - c.focus)} min to the goal` : 'no goal set'}><Count value={c.focus} /><small> / {goal || '–'} min</small></Stat>
-        <Stat label="Screen time" sub="every device"><Count value={s.today.seconds} format={(v) => dur(v)} /></Stat>
-        <Stat label="Distracting" sub={`${s.today.seconds ? Math.round((c.distracting / s.today.seconds) * 100) : 0}% of screen time`}><Count value={c.distracting} format={(v) => dur(v)} /></Stat>
-        <Stat label="Reels" sub={limit === null ? 'no limit' : left === 0 ? 'limit reached' : `${left} left`}><Count value={total} /><small>{limit !== null ? ` / ${limit}` : ''}</small></Stat>
-        <Stat label="Free time" sub={`${Math.max(0, s.wallet.breakDaily - s.wallet.breakToday)} min usable today`}><Count value={s.wallet.breaks} /><small> min</small></Stat>
-      </div>
+      {e.focus ? <FocusCard now={sn} /> : <NextStep />}
 
       <div class="today-grid">
-        <FocusCard now={sn} />
-        <Panel class="week-scene">
-          <Forest
-            sessions={mine} seed={weekSeed(wk)} sky={skyFor(new Date(now))} weather={forestWeather(grown, withered)}
-            width={wide ? 460 : 420} height={wide ? 230 : 240} onPick={() => go('grove')}
-            label={`This week's forest: ${grown} trees${withered ? `, ${withered} withered` : ''}.`}
-          />
-          <div class="week-scene-foot">
-            <span><b>{plural(grown, 'tree')}</b> this week{withered ? <span class="muted"> · {withered} withered</span> : ''}</span>
-            <button class="link small" onClick={() => go('grove')}>{tierOf(grown).name}</button>
-          </div>
-        </Panel>
         <ReelsCard total={total} limit={limit} left={left} now={now} />
         <BreakCard compact />
         <UpNext />

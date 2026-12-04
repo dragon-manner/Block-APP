@@ -2,8 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { act, api, say, serverNow, state } from '../api';
 import { haptic } from '../bridge';
 import { go } from '../nav';
-import { Button, Chips, Count, Icon, Medal, PageHead, Panel, Ring, Seg, TIERS, useNow } from '../components/ui';
-import { Stat } from '../components/charts';
+import { Button, Chips, Count, Icon, Medal, PageHead, Panel, Ring, Seg, Sheet, TIERS, useNow } from '../components/ui';
 import type { Achievement } from '../types';
 import { Tree } from '../components/Tree';
 import { ago, clock, cls, plural } from '../lib';
@@ -89,21 +88,16 @@ const GROUPS = [
   { value: 'streak', label: 'Streaks' }, { value: 'discipline', label: 'Discipline' }, { value: 'collection', label: 'Collection' },
 ];
 
-function AchCard({ a }: { a: Achievement }) {
+/** One medal in the case: the medal and its name. Everything else is a tap away. */
+function Trophy({ a, onOpen, showProgress }: { a: Achievement; onOpen: (a: Achievement) => void; showProgress?: boolean }) {
   const got = a.unlocked > 0;
   return (
-    <div class={cls('ach', got ? 'got' : 'locked')} style={{ '--tier': TIERS[a.tier].color } as any}>
-      <Medal tier={a.tier} group={a.group} locked={!got} />
-      <div style={{ minWidth: 0 }}>
-        <b>{a.title}</b>
-        <p>{a.desc}</p>
-        {!got && a.goal > 1 && <div class="meter"><div class="meter-fill" style={{ width: `${(a.progress / a.goal) * 100}%`, background: TIERS[a.tier].color }} /></div>}
-        <div class="ach-meta">
-          <span class="tierword">{TIERS[a.tier].name}</span>
-          <span>{got ? `Unlocked ${ago(a.unlocked)}` : a.goal > 1 ? `${a.progress} / ${a.goal}` : 'Locked'}</span>
-        </div>
-        <div class="ach-meta" style={{ marginTop: 2 }}><span>+{a.coins} coins · +{a.breaks} min</span></div>
-      </div>
+    <div class={cls('trophy', !got && 'locked')}>
+      <button class="trophy-btn" onClick={() => { haptic('tick'); onOpen(a); }} aria-label={`${a.title}: ${got ? 'unlocked' : 'locked'}`}>
+        <Medal tier={a.tier} group={a.group} locked={!got} size={64} />
+      </button>
+      <b>{a.title}</b>
+      {showProgress && !got && a.goal > 1 ? <div class="meter"><div class="meter-fill" style={{ width: `${(a.progress / a.goal) * 100}%`, background: TIERS[a.tier].color }} /></div> : <span>{TIERS[a.tier].name}</span>}
     </div>
   );
 }
@@ -116,7 +110,9 @@ export function Rewards() {
   const [questTab, setQuestTab] = useState<'daily' | 'weekly'>('daily');
   const [shopTab, setShopTab] = useState<'seeds' | 'protect' | 'themes'>('seeds');
   const [group, setGroup] = useState('all');
-  const [showAll, setShowAll] = useState(false);
+  const [open, setOpen] = useState<Achievement | null>(null);
+  // A phone shows a row or two of the case; 67 medals in one column was a very long scroll.
+  const [everything, setEverything] = useState(innerWidth >= 760);
   const [moreHistory, setMoreHistory] = useState(false);
   useEffect(() => {
     api('GET', '/ledger').then((d) => setLedger(d.entries)).catch(() => {});
@@ -135,54 +131,89 @@ export function Rewards() {
   const ready = (k: string) => s.quests.filter((q) => q.kind === k && q.progress >= q.goal && !q.claimed).length;
   const ach = s.achievements ?? [];
   const got = ach.filter((a) => a.unlocked > 0);
-  const recent = [...got].sort((a, b) => b.unlocked - a.unlocked).slice(0, 4);
+  const recent = [...got].sort((a, b) => b.unlocked - a.unlocked).slice(0, 10);
   const next = ach.filter((a) => !a.unlocked && a.progress > 0).sort((a, b) => b.progress / b.goal - a.progress / a.goal || a.tier - b.tier).slice(0, 4);
   const shown = ach.filter((a) => group === 'all' || a.group === group).sort((a, b) => (b.unlocked ? 1 : 0) - (a.unlocked ? 1 : 0) || a.tier - b.tier || a.goal - b.goal);
-  const earned = got.reduce((t, a) => t + a.coins, 0);
 
   return (
     <div class="page">
-      <PageHead title="Rewards" sub="It runs on its own: milestones unlock as you go, checkpoints and quests pay out, misses cost. You only have to do the work." />
+      <PageHead title="Rewards" sub="Do the work, the rest happens on its own: trophies unlock, checkpoints and quests pay out, misses cost." />
 
-      <div class="grid-2">
-        <Panel>
-          <div class="level-card">
-            <span class="level-num">{w.level}</span>
-            <div>
-              <div class="row between"><b>Level {w.level}</b><span class="muted small num">{w.xp} / {w.levelNext} XP</span></div>
-              <div class="meter mt-s"><div class="meter-fill" style={{ width: `${progress * 100}%`, background: 'var(--lime)' }} /></div>
-              <span class="muted small block mt-s">{nextUnlock ? `Level ${nextUnlock.level} unlocks the ${nextUnlock.name}.` : 'Every level-locked species is yours.'} Focus earns 2 XP a minute.</span>
-            </div>
+      <section class="panel level-hero">
+        <Ring value={w.xp - w.levelFloor} max={Math.max(1, w.levelNext - w.levelFloor)} size={132} stroke={11} color="var(--lime)">
+          <span>LEVEL</span>
+          <b><Count value={w.level} /></b>
+        </Ring>
+        <div style={{ minWidth: 0, width: '100%' }}>
+          <h2>{Math.round(progress * 100)}% to level {w.level + 1}</h2>
+          <p class="muted">{w.levelNext - w.xp} XP to go. {nextUnlock ? `Level ${nextUnlock.level} unlocks the ${nextUnlock.name}.` : 'Every level-locked tree is yours.'}</p>
+          <div class="wallet-row">
+            <div><b><Count value={w.coins} /></b><span><Icon name="coin" size={13} /> coins</span></div>
+            <div><b><Count value={w.breaks} /></b><span><Icon name="coffee" size={13} /> min free</span></div>
+            <div><b>{w.streak}</b><span><Icon name="flame" size={13} /> day streak</span></div>
           </div>
-        </Panel>
-        <div class="kpis wallet-strip">
-          <Stat label="Coins"><Count value={w.coins} /></Stat>
-          <Stat label="Free time" sub={`of ${w.breakCap} min`}><Count value={w.breaks} /><small> min</small></Stat>
-          <Stat label="Streak" sub={`best ${w.bestStreak}${w.freezes ? ` · ${w.freezes} freeze${w.freezes > 1 ? 's' : ''}` : ''}`}><Count value={w.streak} /><small> days</small></Stat>
-          <Stat label="Achievements" sub={`${earned} coins earned`}>{got.length}<small> / {ach.length}</small></Stat>
         </div>
-      </div>
+      </section>
 
-      <Panel title="Achievements" action={<span class="ach-tiers">{TIERS.slice(1).map((t, i) => <span key={t.name}><i style={{ background: t.color }} />{ach.filter((a) => a.tier === i + 1 && a.unlocked).length}/{ach.filter((a) => a.tier === i + 1).length}</span>)}</span>}>
+      <Panel>
+        <div class="trophy-head">
+          <div>
+            <h3 style={{ fontFamily: 'var(--display)', fontSize: 17, fontWeight: 600 }}>Trophies</h3>
+            <div class="trophy-count"><b>{got.length}</b><span class="muted">of {ach.length}</span></div>
+          </div>
+          <div class="tier-dots">{TIERS.slice(1).map((t, i) => <span key={t.name}><i style={{ background: t.color }} />{ach.filter((a) => a.tier === i + 1 && a.unlocked).length}/{ach.filter((a) => a.tier === i + 1).length}</span>)}</div>
+        </div>
         {recent.length > 0 && (
           <>
-            <div class="sub-head" style={{ marginTop: 0 }}>Recently unlocked</div>
-            <div class="ach-grid">{recent.map((a) => <AchCard key={a.id} a={a} />)}</div>
+            <div class="sub-head">Latest</div>
+            <div class="shelf">{recent.map((a, i) => <div key={a.id} style={{ animationDelay: `${i * 0.04}s` }}><Trophy a={a} onOpen={setOpen} /></div>)}</div>
           </>
         )}
         {next.length > 0 && (
           <>
-            <div class="sub-head">Closest next</div>
-            <div class="ach-grid">{next.map((a) => <AchCard key={a.id} a={a} />)}</div>
+            <div class="sub-head">Almost there</div>
+            <div class="next-list">
+              {next.map((a) => (
+                <button key={a.id} class="next-ach" onClick={() => setOpen(a)} style={{ textAlign: 'left' }}>
+                  <Medal tier={a.tier} group={a.group} locked size={46} />
+                  <span style={{ minWidth: 0 }}>
+                    <b>{a.title}</b>
+                    <div class="meter"><div class="meter-fill" style={{ width: `${(a.progress / a.goal) * 100}%`, background: TIERS[a.tier].color }} /></div>
+                  </span>
+                  <span class="reward"><span>{a.progress}/{a.goal}</span></span>
+                </button>
+              ))}
+            </div>
           </>
         )}
-        <div class="row between wrap mt" style={{ gap: 8 }}>
-          <Chips options={GROUPS} value={group} onChange={(v: string) => { setGroup(v); setShowAll(true); }} />
-          <button class="link small" onClick={() => setShowAll(!showAll)}>{showAll ? 'Hide the full list' : `See all ${ach.length}`}</button>
-        </div>
-        {showAll && <div class="ach-grid mt fade-in" key={group}>{shown.map((a) => <AchCard key={a.id} a={a} />)}</div>}
-        <p class="muted small mt">Common pays 25 coins, uncommon 60, rare 150, epic 400 and legendary 1,000, each with XP and free time. They unlock by themselves, on whichever device you're using.</p>
+        <div class="sub-head">All trophies</div>
+        <Chips options={GROUPS} value={group} onChange={setGroup} />
+        <div class="trophy-grid mt" key={group}>{(everything ? shown : shown.slice(0, 12)).map((a) => <Trophy key={a.id} a={a} onOpen={setOpen} showProgress />)}</div>
+        {!everything && shown.length > 12 && <Button kind="ghost" class="wide mt" onClick={() => setEverything(true)}>Show all {shown.length}</Button>}
       </Panel>
+
+      <Sheet open={!!open} onClose={() => setOpen(null)} title="">
+        {open && (
+          <div class="ach-detail" style={{ '--tier': TIERS[open.tier].color } as any}>
+            <Medal tier={open.tier} group={open.group} locked={!open.unlocked} size={104} />
+            <span class="tierword" style={{ color: TIERS[open.tier].color }}>{TIERS[open.tier].name}</span>
+            <h2>{open.title}</h2>
+            <p class="muted">{open.desc}</p>
+            {!open.unlocked && open.goal > 1 && (
+              <div style={{ width: '100%', maxWidth: 320 }}>
+                <div class="meter"><div class="meter-fill" style={{ width: `${(open.progress / open.goal) * 100}%`, background: TIERS[open.tier].color }} /></div>
+                <p class="muted small mt-s">{open.progress} of {open.goal}</p>
+              </div>
+            )}
+            <div class="payout">
+              <span class="tag good"><Icon name="coin" size={12} /> +{open.coins} coins</span>
+              <span class="tag good"><Icon name="coffee" size={12} /> +{open.breaks} min</span>
+              <span class="tag outline">+{open.xp} XP</span>
+            </div>
+            <p class="muted small">{open.unlocked ? `Unlocked ${ago(open.unlocked)}.` : 'Unlocks by itself the moment you get there, on any device.'}</p>
+          </div>
+        )}
+      </Sheet>
 
       <div class="grid-2">
         <BreakCard />

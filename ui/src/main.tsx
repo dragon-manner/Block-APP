@@ -19,15 +19,16 @@ import { applyAccent } from './screens/accent';
 import { go, route, type Route } from './nav';
 import './styles.css';
 
-const routes: { id: Route; label: string; icon: string; desc: string; primary?: boolean }[] = [
-  { id: 'today', label: 'Today', icon: 'today', desc: '', primary: true },
-  { id: 'focus', label: 'Focus', icon: 'focus', desc: '', primary: true },
-  { id: 'tasks', label: 'Tasks', icon: 'tasks', desc: '', primary: true },
-  { id: 'insights', label: 'Insights', icon: 'insights', desc: '', primary: true },
-  { id: 'grove', label: 'Grove', icon: 'grove', desc: 'Your forest, week by week' },
-  { id: 'rewards', label: 'Rewards', icon: 'rewards', desc: 'Achievements, quests, free time' },
-  { id: 'limits', label: 'Limits', icon: 'limits', desc: 'Reels, app limits, quiet hours' },
-  { id: 'devices', label: 'Devices', icon: 'devices', desc: 'This device, the rest, your account' },
+// Each page's hue (main[data-route] in styles.css): the nav icon wears it when active.
+const routes: { id: Route; label: string; icon: string; desc: string; hue: string; primary?: boolean }[] = [
+  { id: 'today', label: 'Today', icon: 'today', desc: '', hue: '#FFB547', primary: true },
+  { id: 'focus', label: 'Focus', icon: 'focus', desc: '', hue: '#5BE3A6', primary: true },
+  { id: 'tasks', label: 'Tasks', icon: 'tasks', desc: '', hue: '#A78BFA', primary: true },
+  { id: 'insights', label: 'Insights', icon: 'insights', desc: '', hue: '#60A5FA', primary: true },
+  { id: 'grove', label: 'Grove', icon: 'grove', desc: 'Your forest, week by week', hue: '#34D399' },
+  { id: 'rewards', label: 'Rewards', icon: 'rewards', desc: 'Trophies, quests, free time', hue: '#FCC94D' },
+  { id: 'limits', label: 'Limits', icon: 'limits', desc: 'Reels, app limits, quiet hours', hue: '#FB7185' },
+  { id: 'devices', label: 'Devices', icon: 'devices', desc: 'This device, the rest, your account', hue: '#7DD3FC' },
 ];
 
 function Screen() {
@@ -112,8 +113,8 @@ function Shell() {
         </div>
         <nav>
           {routes.map((r) => (
-            <button key={r.id} class={cls('side-link', route.value === r.id && 'on')} onClick={() => go(r.id)}>
-              <Icon name={r.icon} size={18} />
+            <button key={r.id} class={cls('side-link', route.value === r.id && 'on')} style={{ '--nav': r.hue } as any} onClick={() => go(r.id)}>
+              <Icon name={r.icon} size={19} />
               <span>{r.label}</span>
               {badge[r.id] && <em class="badge">{badge[r.id]}</em>}
             </button>
@@ -138,7 +139,7 @@ function Shell() {
       </main>
       <nav class="tabbar">
         {routes.filter((r) => r.primary).map((r) => (
-          <button key={r.id} class={cls('tab', route.value === r.id && 'on')} onClick={() => go(r.id)}>
+          <button key={r.id} class={cls('tab', route.value === r.id && 'on')} style={{ '--nav': r.hue } as any} onClick={() => go(r.id)}>
             <Icon name={r.icon} size={21} />
             <span>{r.label}</span>
             {badge[r.id] && <em class="badge">{badge[r.id]}</em>}
@@ -155,7 +156,7 @@ function Shell() {
           <div class="sheet" role="dialog" aria-modal="true" aria-label="More" onClick={(e) => e.stopPropagation()}>
             <div class="more-list">
               {routes.filter((r) => !r.primary).map((r) => (
-                <button key={r.id} class={cls('more-item', route.value === r.id && 'on')} onClick={() => { setMore(false); go(r.id); }}>
+                <button key={r.id} class={cls('more-item', route.value === r.id && 'on')} style={{ '--nav': r.hue } as any} onClick={() => { setMore(false); go(r.id); }}>
                   <span class="more-icon"><Icon name={r.icon} size={20} /></span>
                   <span class="grow"><b>{r.label}</b><span class="muted small">{r.desc}</span></span>
                   {badge[r.id] && <em class="badge">{badge[r.id]}</em>}

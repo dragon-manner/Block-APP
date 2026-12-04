@@ -3,7 +3,6 @@ import { act, api, deviceNames, refresh, say, serverNow, state } from '../api';
 import { haptic } from '../bridge';
 import { go } from '../nav';
 import { Button, Chips, HoldButton, Icon, PageHead, Panel, Seg, Stepper, Toggle, useNow } from '../components/ui';
-import { CoachHint } from '../components/Coach';
 import { Tree, TreeShape, speciesName } from '../components/Tree';
 import { Scene, skyFor } from '../components/Scene';
 import { categoryName, clock, cls, currentPhase, distractingCategories, plural } from '../lib';
@@ -125,6 +124,8 @@ function Active({ f }: { f: Focus }) {
 function Setup() {
   const s = state.value!;
   const [mode, setMode] = useState<'focus' | 'pomodoro'>('focus');
+  const ca = s.coach?.action;
+  const coachMin = ca && (ca.kind === 'focus' || ca.kind === 'task') ? ca.minutes : null;
   const [minutes, setMinutes] = useState(25);
   const [work, setWork] = useState(25);
   const [brk, setBrk] = useState(5);
@@ -152,14 +153,16 @@ function Setup() {
     <div class="grid-2 focus-setup">
       <Panel>
         <div class="setup-preview">
-          <Tree key={species} class="pop" seed={(minutes * 7919 + cycles * 104729 + work) % 2147483647} species={species || undefined} minutes={workMin} growth={species ? 0.75 : 0.6} size={innerWidth < 520 ? 92 : 120} />
+          <Tree key={species} class="pop" seed={(minutes * 7919 + cycles * 104729 + work) % 2147483647} species={species || undefined} minutes={workMin} growth={1} size={innerWidth < 520 ? 92 : 120} />
           <div>
             <span class="eyebrow">{mode === 'focus' ? 'One deep session' : `${cycles} rounds of ${work}`}</span>
             <div class="big-figure">{total >= 60 ? `${Math.floor(total / 60)}h${total % 60 ? ` ${total % 60}m` : ''}` : `${total}m`}</div>
             <span class="muted small">Worth {workMin} coins and {Math.floor(workMin / 5)} min of free time</span>
+            {coachMin && coachMin !== minutes && mode === 'focus' && (
+              <button class="link small block mt-s" onClick={() => { haptic('tick'); setMinutes(coachMin); }}>Coach suggests {coachMin >= 60 ? `${coachMin / 60}h` : `${coachMin} min`}</button>
+            )}
           </div>
         </div>
-        <CoachHint onUse={(m) => { setMode('focus'); setMinutes(m); }} />
         <Seg full options={[{ value: 'focus', label: 'Deep focus' }, { value: 'pomodoro', label: 'Pomodoro' }]} value={mode} onChange={setMode} />
         {mode === 'focus' ? (
           <div class="mt">
@@ -168,6 +171,7 @@ function Setup() {
             <div class="choice-grid" role="radiogroup" aria-label="Length">
               {[15, 25, 45, 60, 90, 120].map((m) => (
                 <button key={m} role="radio" aria-checked={minutes === m} class={cls(minutes === m && 'on')} onClick={() => { haptic('tick'); setMinutes(m); }}>
+                  {coachMin === m && <span class="suggest">Coach</span>}
                   {m >= 60 ? `${m / 60}h` : `${m}m`}
                 </button>
               ))}

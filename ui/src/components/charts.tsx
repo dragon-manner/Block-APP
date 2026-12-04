@@ -6,6 +6,102 @@ import { cls, inkCss, inkFill, inkText, type Ink } from '../lib';
 // APK and the VPS binary). Every chart has a hover layer; identity is never colour alone (a
 // legend or a label always names the series).
 
+// ---- Trend: a smooth line over days or hours, the period before as a dashed ghost -------------
+//
+// The line chart came back after a stacked-column version read as noise. The detail lives in
+// the hover/tap tooltip instead: the breakdown of each point (categories, or devices) and the
+// value before. Drawn at the container's real width so text stays its size on a phone.
+
+export function Trend({ points, prev, labels, titles, format, onPick, height = 200, goal, avg, breakdown, bands, highlight, prevLabel = 'before', color = 'var(--hue, var(--lime))' }: {
+  points: number[]; prev?: number[]; labels: string[]; titles?: string[]; format: (v: number) => string; onPick?: (i: number) => void;
+  height?: number; goal?: number; avg?: number; breakdown?: ColSeg[][]; bands?: { from: number; to: number; label: string }[]; highlight?: number;
+  prevLabel?: string; color?: string;
+}) {
+  const [box, measured] = useWidth(280);
+  const [hover, setHover] = useState<number | null>(null);
+  const uid = useMemo(() => `tr${++flowUid}`, []);
+  const W = measured || 640, H = height, B = 22, T = bands ? 18 : 10, L = 38, Rr = 6;
+  const n = points.length;
+  const top = Math.max(1, goal ?? 0, avg ?? 0, ...points, ...(prev ?? []));
+  const step = NICE.find((x) => top / x <= 3) ?? NICE[NICE.length - 1];
+  const max = Math.max(top * 1.1, step);
+  const x = (i: number) => (n <= 1 ? W / 2 : L + (i / (n - 1)) * (W - L - Rr));
+  const y = (v: number) => H - B - (v / max) * (H - B - T);
+  // Horizontal tangents at each point: smooth, and never dips below zero between two values.
+  const path = (vals: number[]) => vals.map((v, i) => (i === 0 ? `M${x(0)} ${y(v)}` : `C ${(x(i - 1) + x(i)) / 2} ${y(vals[i - 1])}, ${(x(i - 1) + x(i)) / 2} ${y(v)}, ${x(i)} ${y(v)}`)).join(' ');
+  const line = path(points);
+  const area = `${line} L ${x(n - 1)} ${H - B} L ${x(0)} ${H - B} Z`;
+  const ticks = Array.from({ length: Math.floor(max / step) }, (_, i) => (i + 1) * step);
+  const idx = (e: MouseEvent) => {
+    const r = (e.currentTarget as SVGElement).getBoundingClientRect();
+    return Math.max(0, Math.min(n - 1, Math.round((((e.clientX - r.left) / r.width) * W - L) / ((W - L - Rr) / Math.max(1, n - 1)))));
+  };
+  const every = n > 24 ? Math.ceil(n / 7) : 1;
+  const h = hover;
+  const rows = h !== null && breakdown?.[h] ? [...breakdown[h]].filter((r) => r.value > 0).sort((a, b) => b.value - a.value).slice(0, 6) : [];
+  return (
+    <div class="chart" ref={box}>
+      {measured > 0 && (
+        <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H}
+          onPointerMove={(e) => e.pointerType === 'mouse' && setHover(idx(e))}
+          onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(null)}
+          onClick={(e) => {
+            const i = idx(e);
+            const touch = ['touch', 'pen'].includes((e as any).pointerType);
+            if (touch && hover !== i) setHover(i);
+            else if (onPick) onPick(i);
+            else setHover(hover === i ? null : i);
+          }}
+          style={{ cursor: onPick ? 'pointer' : 'default' }}>
+          <defs>
+            <linearGradient id={`${uid}-a`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color={color} stop-opacity=".38" />
+              <stop offset="1" stop-color={color} stop-opacity="0" />
+            </linearGradient>
+          </defs>
+          {bands?.map((b, i) => (
+            <g key={'bd' + i}>
+              {i % 2 === 1 && <rect x={x(b.from)} y={T - 16} width={x(Math.min(n - 1, b.to)) - x(b.from)} height={H - B - T + 16} rx="10" fill="rgba(255,255,255,.025)" />}
+              <text class="chart-axis" x={x(b.from) + 6} y={T - 5}>{b.label}</text>
+            </g>
+          ))}
+          {ticks.map((v, i) => (
+            <g key={'t' + i}>
+              <line class="chart-grid" x1={L} x2={W} y1={y(v)} y2={y(v)} />
+              <text class="chart-axis" x={L - 8} y={y(v) + 3.5} text-anchor="end">{format(v)}</text>
+            </g>
+          ))}
+          {goal ? <g><line x1={L} x2={W} y1={y(goal)} y2={y(goal)} stroke="var(--lime)" stroke-dasharray="2 5" opacity=".8" /><text class="chart-axis chart-label" x={L + 6} y={y(goal) - 6} style={{ fill: 'var(--lime)' }}>Limit {format(goal)}</text></g> : null}
+          {avg ? <g><line x1={L} x2={W} y1={y(avg)} y2={y(avg)} stroke="var(--text-3)" stroke-dasharray="3 5" /><text class="chart-axis chart-label" x={W - 4} y={y(avg) - 6} text-anchor="end">avg {format(avg)}</text></g> : null}
+          <path class="area-path" d={area} fill={`url(#${uid}-a)`} />
+          {prev && prev.length === n && <path d={path(prev)} fill="none" stroke="var(--text-3)" stroke-width={1.6} stroke-dasharray="4 5" />}
+          <path class="line-path" d={line} fill="none" stroke={color} stroke-width={2.6} stroke-linejoin="round" stroke-linecap="round" pathLength={1000} />
+          {n <= 31 && points.map((v, i) => <circle key={i} cx={x(i)} cy={y(v)} r={n <= 14 ? 4 : 2.6} fill="var(--surface)" stroke={color} stroke-width={2} />)}
+          {labels.map((l, i) => l && i % every === 0 && <text key={'l' + i} class="chart-axis" x={x(i)} y={H - 6} text-anchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'} style={i === highlight ? { fill: 'var(--text)' } : undefined}>{l}</text>)}
+          {h !== null && (
+            <g>
+              <line x1={x(h)} x2={x(h)} y1={T} y2={H - B} stroke="var(--text-3)" />
+              {prev && prev[h] !== undefined && <circle cx={x(h)} cy={y(prev[h])} r={4} fill="var(--text-3)" />}
+              <circle cx={x(h)} cy={y(points[h])} r={6} fill={color} stroke="var(--surface)" stroke-width={2.5} />
+            </g>
+          )}
+        </svg>
+      )}
+      {h !== null && (
+        <div class="chart-tip" style={{ left: `${Math.min(82, Math.max(18, (x(h) / W) * 100))}%`, top: `${(y(points[h]) / H) * 100}%` }}>
+          {titles?.[h] || labels[h]} · <b>{format(points[h])}</b>
+          {prev && prev[h] !== undefined && <span class="muted"> · {prevLabel} {format(prev[h])}</span>}
+          {rows.length > 1 && (
+            <div class="tip-rows">
+              {rows.map((r) => <Fragment key={r.key}><i style={{ background: r.color }} /><span>{r.name}</span><span>{format(r.value)}</span></Fragment>)}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ---- Wheel: a two-ring sunburst, groups inside and their items outside ----------------------
 
 export type WheelGroup = { id: string; label: string; value: number; ink: Ink; items: { id: string; label: string; value: number }[] };
@@ -237,7 +333,7 @@ export function Flow({ columns, paths, format, heads, selected, onSelect }: {
             const first = p.col === 0, last = p.col === n - 1;
             const tx = first ? p.x - 6 : p.x + NW + 6;
             const on = !active || (lit[nd.id] ?? 0) > 0;
-            const max = last ? (narrow ? 14 : 20) : first ? (narrow ? 11 : 14) : narrow ? 14 : 16;
+            const max = last ? (narrow ? 14 : 20) : first ? (narrow ? 11 : 14) : narrow ? 12 : 16;
             const lh = active && lit[nd.id] ? lit[nd.id] * k : 0;
             const showSub = p.h > 22 && (!narrow || last || first);
             return (

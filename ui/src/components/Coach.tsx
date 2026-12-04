@@ -1,29 +1,51 @@
 import { act, api, state } from '../api';
 import { haptic } from '../bridge';
 import { go } from '../nav';
-import { Button, Icon } from './ui';
-import { cls, dur } from '../lib';
+import { Button, Icon, Ring } from './ui';
+import type { Coach } from '../types';
 
-// The coach's voice (server/coach.go): what to do right now, and the three checkpoints the day
-// is judged at. Shown on Today in full and on Focus and Tasks as one line.
+// The coach (server/coach.go), drawn rather than written: a ring for today's focus against the
+// goal, one short line saying what to do next, and the day as a path with its three
+// checkpoints. The server's sentences stay out of the way on purpose: a card full of "75
+// minutes needed by 4 PM" read as a nagging robot, not as a plan.
 
 const MOOD: Record<string, { label: string; color: string; icon: string }> = {
-  locked: { label: 'Locked down', color: 'var(--bad)', icon: 'lock' },
-  focusing: { label: 'In a session', color: 'var(--good)', icon: 'focus' },
-  behind: { label: 'Behind pace', color: 'var(--ember)', icon: 'bolt' },
-  onTrack: { label: 'On track', color: 'var(--lime)', icon: 'target' },
-  ahead: { label: 'Ahead of pace', color: 'var(--good)', icon: 'trend' },
-  done: { label: 'Goal done', color: 'var(--good)', icon: 'check' },
-  rest: { label: 'Rest', color: 'var(--steel)', icon: 'coffee' },
+  locked: { label: 'Locked down', color: '#FF7A3D', icon: 'lock' },
+  focusing: { label: 'Growing', color: '#5EE08F', icon: 'grove' },
+  behind: { label: 'Behind pace', color: '#FFB547', icon: 'bolt' },
+  onTrack: { label: 'On track', color: '#C6F432', icon: 'target' },
+  ahead: { label: 'Ahead', color: '#5EE08F', icon: 'trend' },
+  done: { label: 'Goal done', color: '#5EE08F', icon: 'check' },
+  rest: { label: 'Rest', color: '#8FB3C9', icon: 'coffee' },
 };
 
 export function moodOf(m: string) {
   return MOOD[m] ?? MOOD.onTrack;
 }
 
-export async function runCoachAction() {
-  const c = state.value!.coach;
+const len = (m: number) => (m >= 60 ? `${m / 60 === Math.floor(m / 60) ? m / 60 : (m / 60).toFixed(1)}h` : `${m} min`);
+const hourWord = (at: string) => {
+  const h = Number(at.slice(0, 2));
+  return h === 12 ? 'Noon' : h > 12 ? `${h - 12} PM` : `${h} AM`;
+};
+
+/** Short words for the coach's state, built from its numbers. */
+export function coachLine(c: Coach): { title: string; sub: string } {
+  const next = c.checkpoints.find((x) => x.status === 'next');
   const a = c.action;
+  switch (c.mood) {
+    case 'locked': return { title: 'Work off the lockdown', sub: 'One 25-minute session clears it.' };
+    case 'focusing': return { title: 'Growing a tree', sub: `${c.focus} of ${c.goal} minutes today so far.` };
+    case 'done': return { title: 'Goal done for today', sub: a.kind === 'break' ? 'You earned a break from your limits.' : 'Anything more is a bonus.' };
+    case 'ahead': return { title: `Ahead of pace`, sub: next ? `Next checkpoint at ${hourWord(next.at)}.` : 'Keep the streak going.' };
+    default:
+      if (a.kind === 'task') return { title: 'Finish the overdue task', sub: 'Put a session on it now.' };
+      return { title: `Next: ${len(a.minutes)} of focus`, sub: next ? `Keeps you on pace for ${hourWord(next.at)}.` : 'Closes out today\'s goal.' };
+  }
+}
+
+export async function runCoachAction() {
+  const a = state.value!.coach.action;
   if (a.kind === 'focus' || a.kind === 'task') {
     if (await act(() => api('POST', '/focus', { mode: 'focus', minutes: a.minutes, strict: true, taskId: a.taskId || 0 }))) {
       haptic('success');
@@ -34,73 +56,69 @@ export async function runCoachAction() {
   }
 }
 
-const hourLabel = (at: string) => {
-  const h = Number(at.slice(0, 2));
-  return h === 12 ? '12 PM' : h > 12 ? `${h - 12} PM` : `${h} AM`;
-};
+// The day runs 8 AM to 10 PM on the path; the checkpoints sit where their hours fall on it.
+const DAY_FROM = 8, DAY_TO = 22;
+const along = (h: number) => Math.min(100, Math.max(0, ((h - DAY_FROM) / (DAY_TO - DAY_FROM)) * 100));
 
-export function CoachCard() {
-  const s = state.value!;
-  const c = s.coach;
+function DayPath({ c }: { c: Coach }) {
+  const d = new Date();
+  const now = along(d.getHours() + d.getMinutes() / 60);
+  return (
+    <div class="day-path" aria-label="Today's checkpoints">
+      <div class="rail" />
+      <div class="done" style={{ width: `${now}%` }} />
+      {c.checkpoints.map((cp) => (
+        <div key={cp.at} class={`stop ${cp.status}`} style={{ left: `${along(Number(cp.at.slice(0, 2)))}%` }} title={`${cp.have} of ${cp.need} focused minutes by ${hourWord(cp.at)}`}>
+          <i>{cp.status === 'met' ? '✓' : cp.status === 'missed' ? '✕' : ''}</i>
+          <span>{hourWord(cp.at)}</span>
+          <small>{cp.need}m</small>
+        </div>
+      ))}
+      <div class="now" style={{ left: `${now}%` }} />
+    </div>
+  );
+}
+
+export function NextStep() {
+  const c = state.value?.coach;
   if (!c) return null;
   const m = moodOf(c.mood);
-  const scoreColor = (v: number) => (v < 0 ? 'var(--surface-3)' : v >= 70 ? 'var(--good)' : v >= 45 ? 'var(--lime)' : 'var(--ember)');
+  const line = coachLine(c);
   return (
-    <section class="panel coach" style={{ '--mood': m.color } as any}>
-      <div>
-        <span class="coach-mood"><Icon name={m.icon} size={14} /> {m.label}</span>
-        <h2>{c.headline}</h2>
-        <p class="coach-detail">{c.detail}</p>
-        <div class="coach-actions">
+    <section class="panel next" style={{ '--mood': m.color } as any}>
+      <Ring value={c.focus} max={Math.max(1, c.goal)} size={innerWidth < 640 ? 92 : 118} stroke={innerWidth < 640 ? 9 : 11} color={m.color}>
+        <b>{c.focus}</b>
+        <span>of {c.goal} min</span>
+      </Ring>
+      <div style={{ minWidth: 0 }}>
+        <span class="next-mood"><i />{m.label}</span>
+        <h2>{line.title}</h2>
+        <p class="next-sub">{line.sub}</p>
+        <div class="next-actions">
           {c.action.kind !== 'none' && (
-            <Button icon={c.action.kind === 'break' ? 'coffee' : 'play'} onClick={runCoachAction}>{c.action.label}</Button>
+            <Button icon={c.action.kind === 'break' ? 'coffee' : 'play'} onClick={runCoachAction}>
+              {c.action.kind === 'break' ? `Take ${c.action.minutes} min` : `Start ${len(c.action.minutes)}`}
+            </Button>
           )}
-          {c.action.kind !== 'none' && c.mood !== 'locked' && <Button kind="ghost" onClick={() => go('focus')}>Choose another</Button>}
-          {c.mood === 'focusing' && <Button kind="ghost" icon="focus" onClick={() => go('focus')}>Open the session</Button>}
+          <Button kind="ghost" onClick={() => go('focus')}>{c.mood === 'focusing' ? 'Open' : innerWidth < 640 ? 'More' : 'Other lengths'}</Button>
         </div>
       </div>
-      <div class="coach-score">
-        <div title="Today so far, judged against the pace the goal needs by now">
-          <b style={{ color: scoreColor(c.score) }}>{c.score}</b>
-          <span>Today</span>
-        </div>
-        <div title="The average of the last 7 days">
-          <b>{c.weekScore < 0 ? '–' : c.weekScore}</b>
-          <span class="coach-days" aria-label="Last 7 days">
-            {c.days.map((d) => <i key={d.date} style={{ height: `${Math.max(8, d.score < 0 ? 8 : d.score)}%`, background: scoreColor(d.score) }} title={`${d.date}: ${d.score < 0 ? 'no data' : d.score}`} />)}
-          </span>
-          <span>Last 7 days</span>
-        </div>
-      </div>
-      <div class="checkpoints">
-        {c.checkpoints.map((cp) => (
-          <div key={cp.at} class={cls('cp', cp.status)}>
-            <div class="cp-top"><span>{cp.at === '12:00' ? 'Noon' : hourLabel(cp.at)}</span><span>{cp.status === 'met' ? 'Met' : cp.status === 'missed' ? 'Missed' : cp.status === 'next' ? 'Next' : 'Later'}</span></div>
-            <div class="meter"><div class="meter-fill" style={{ width: `${Math.min(100, (cp.have / Math.max(1, cp.need)) * 100)}%`, background: cp.status === 'missed' ? 'var(--bad)' : cp.have >= cp.need ? 'var(--good)' : 'var(--mood)' }} /></div>
-            <small>{Math.min(cp.have, cp.need)} / {cp.need} min</small>
-          </div>
-        ))}
-      </div>
-      {!c.goalSet && <p class="muted small" style={{ gridColumn: '1 / -1', margin: 0 }}>No daily focus goal yet, so these checkpoints are only advice. <button class="link" onClick={() => go('limits')}>Set one</button></p>}
-      {c.goalSet && !c.lockdown && <p class="muted small" style={{ gridColumn: '1 / -1', margin: 0 }}>Met checkpoints pay 10 coins and 5 minutes of free time. <button class="link" onClick={() => go('limits')}>Make a missed one lock distractions</button></p>}
+      <DayPath c={c} />
     </section>
   );
 }
 
-/** One line of the coach, for pages where the full card would be too much. */
-export function CoachHint({ onUse }: { onUse?: (minutes: number) => void }) {
+/** The coach in one row, for Tasks. */
+export function CoachHint() {
   const c = state.value?.coach;
   if (!c || c.mood === 'focusing' || c.action.kind === 'none') return null;
   const m = moodOf(c.mood);
+  const line = coachLine(c);
   return (
-    <div class="coach-hint" style={{ borderLeft: `3px solid ${m.color}` }}>
-      <Icon name={m.icon} size={16} />
-      <span class="grow"><b>{c.headline}</b> <span class="muted">{dur(c.focus * 60)} focused today.</span></span>
-      {(c.action.kind === 'focus' || c.action.kind === 'task') && onUse ? (
-        <Button small kind="ghost" onClick={() => onUse(c.action.minutes)}>Use {c.action.minutes >= 60 ? `${c.action.minutes / 60}h` : `${c.action.minutes}m`}</Button>
-      ) : (
-        <Button small kind="ghost" onClick={runCoachAction}>{c.action.label}</Button>
-      )}
+    <div class="coach-hint" style={{ '--mood': m.color } as any}>
+      <span class="hint-icon"><Icon name={m.icon} size={17} /></span>
+      <span class="grow"><b>{line.title}</b> <span class="muted">{line.sub}</span></span>
+      <Button small onClick={runCoachAction}>{c.action.kind === 'break' ? `Take ${c.action.minutes} min` : `Start ${len(c.action.minutes)}`}</Button>
     </div>
   );
 }

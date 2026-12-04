@@ -195,14 +195,16 @@ export const TIERS: { name: string; color: string }[] = [
 ];
 const GROUP_ICON: Record<string, string> = { trees: 'grove', focus: 'focus', tasks: 'tasks', streak: 'flame', discipline: 'shield', collection: 'star' };
 
-/** A milestone's medal: a hexagon in its tier's colour around its group's icon. */
+/** A milestone's medal: a round coin, its rim in the tier's colour, its group's icon inside.
+ *  Epic and legendary get a second ring; locked ones are a grey outline. */
 export function Medal({ tier, group, size = 48, locked }: { tier: number; group: string; size?: number; locked?: boolean }) {
-  const c = locked ? '#5E5D58' : TIERS[tier]?.color ?? '#888';
+  const c = locked ? '#4A5168' : TIERS[tier]?.color ?? '#888';
   return (
     <svg class="medal" viewBox="0 0 48 48" width={size} height={size} aria-hidden="true">
-      <path d="M24 2.5 42.6 13.25v21.5L24 45.5 5.4 34.75v-21.5z" fill={c} fill-opacity={locked ? 0.08 : 0.16} stroke={c} stroke-width="2" stroke-linejoin="round" />
-      {tier >= 4 && !locked && <path d="M24 7.5 38.3 15.75v16.5L24 40.5 9.7 32.25v-16.5z" fill="none" stroke={c} stroke-opacity=".45" stroke-width="1" />}
-      <svg x="13" y="13" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={c} stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="24" cy="24" r="22" fill={c} fill-opacity={locked ? 0.06 : 0.18} />
+      <circle cx="24" cy="24" r="21" fill="none" stroke={c} stroke-width="2.5" stroke-opacity={locked ? 0.7 : 1} stroke-dasharray={locked ? '3 3' : undefined} />
+      {tier >= 4 && !locked && <circle cx="24" cy="24" r="16.5" fill="none" stroke={c} stroke-opacity=".5" stroke-width="1" />}
+      <svg x="13" y="13" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={c} stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity={locked ? 0.7 : 1}>
         <path d={paths[GROUP_ICON[group] ?? 'rewards']} />
       </svg>
     </svg>
