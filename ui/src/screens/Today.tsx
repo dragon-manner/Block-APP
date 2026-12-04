@@ -33,7 +33,8 @@ export function Today() {
   const limit = e.reels.limit;
   const left = limit === null ? null : Math.max(0, limit - total);
   const goal = s.rules.dailyFocusGoal;
-  const c = s.coach;
+  // A server older than the coach sends no `coach`: fall back so Today still renders.
+  const c = s.coach ?? { focus: s.today.focusMin, distracting: 0 };
   const wide = innerWidth >= 760;
 
   return (
