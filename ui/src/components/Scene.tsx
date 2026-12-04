@@ -59,8 +59,17 @@ export function Scene({ sky, weather, width = 400, height = 240, children, label
   const cloudFill = weather === 'storm' ? '#4A5068' : night ? '#3A4468' : weather === 'clear' ? '#FFFFFF' : '#DDE3EE';
   const parts = particles ?? defaultParticles(sky, weather, season, fest?.id ?? null);
   const [h1, h2] = HILLS[sky];
+  // Pause every loop in this scene while it's scrolled out of view.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(([e]) => el.classList.toggle('paused', !e.isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
   return (
-    <div class={`scene ${weather === 'windy' ? 'windy' : ''} ${cl ?? ''}`} role="img" aria-label={label}>
+    <div ref={box} class={`scene ${weather === 'windy' ? 'windy' : ''} ${cl ?? ''}`} role="img" aria-label={label}>
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMax slice" aria-hidden="true" style={{ '--span': `${W + 40}px` } as any}>
         <defs>
           <linearGradient id={`${id}-sky`} x1="0" y1="0" x2="0" y2="1">

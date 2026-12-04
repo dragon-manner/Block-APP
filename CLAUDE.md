@@ -367,6 +367,11 @@ close (never kills) and shows `block.html` full-screen for 6s. Browsers are neve
 extension walls the tab. Tray Quit waits out focus/lockdown. Reverse-DNS classes
 (`org.kde.kcalc`) are normalised to their last part so targets match the Windows exe name.
 State (session, today's usage, last enforcement) lives in `~/.local/share/keel` / `%APPDATA%`.
+The main window only exists while it is open (`create: false`, `show_main` builds it, closing
+destroys it, `RunEvent::ExitRequested` without a code is prevented): started hidden, Keel is the
+engine, sync and tray alone, ~65MB instead of ~650MB with a hidden WebKit page running the UI.
+Notifications go through `tauri-plugin-notification` (Windows toasts, Linux desktop). Store apps
+on Windows are resolved past `ApplicationFrameHost` to the child window's process.
 
 **Extension → desktop is native messaging** (`native.rs`, host `app.keel.bridge`): Chromium
 14x+ Local Network Access silently blocks an extension worker's fetch to 127.0.0.1, so the

@@ -11,11 +11,11 @@ mod sync;
 mod tracker;
 
 use engine::{Action, Engine, Session};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 struct App {
@@ -70,17 +70,63 @@ fn action(name: String, arg: String, handle: AppHandle) -> serde_json::Value {
 }
 
 fn open_url(url: &str) {
+    // CREATE_NO_WINDOW: cmd.exe would otherwise flash a console window.
     #[cfg(windows)]
-    let _ = std::process::Command::new("cmd").args(["/C", "start", "", url]).spawn();
+    let _ = {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("cmd").args(["/C", "start", "", url]).creation_flags(0x0800_0000).spawn()
+    };
     #[cfg(unix)]
     let _ = std::process::Command::new("xdg-open").arg(url).spawn();
 }
 
+/// Opens the window, creating it if it isn't there. The window only exists while it's open:
+/// started hidden (autostart) or closed, Keel is the Rust engine, sync and tray alone, and the
+/// WebView with its JavaScript, timers and animations isn't running at all. A hidden window
+/// used to keep all of that alive in the background all day.
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
+        return;
+    }
+    let Some(cfg) = app.config().app.windows.iter().find(|w| w.label == "main").cloned() else { return };
+    let app = app.clone();
+    // Built off the main thread: on Windows, creating a webview from inside an event handler
+    // on the main thread can deadlock.
+    std::thread::spawn(move || {
+        if let Ok(w) = WebviewWindowBuilder::from_config(&app, &cfg).and_then(|b| b.build()) {
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    });
+}
+
+/// After the window closes, hands the WebView's freed heap back to the system. glibc keeps
+/// freed memory in the process otherwise, and Keel sat at ~200MB in the tray after one look at
+/// its window instead of the ~65MB it starts with.
+fn release_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    std::thread::spawn(|| {
+        extern "C" {
+            fn malloc_trim(pad: usize) -> i32;
+        }
+        std::thread::sleep(Duration::from_secs(3));
+        unsafe {
+            malloc_trim(0);
+        }
+    });
+}
+
+/// The app handle, for the engine's notifications.
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
+/// A system notification (Windows toast, Linux desktop notification), best effort.
+pub fn notify(title: &str, body: &str) {
+    if let Some(app) = APP.get() {
+        use tauri_plugin_notification::NotificationExt;
+        let _ = app.notification().builder().title(title).body(body).show();
     }
 }
 
@@ -132,10 +178,12 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
+        .plugin(tauri_plugin_notification::init())
         .manage(App { engine: engine.clone(), sync: sync.clone() })
         .invoke_handler(tauri::generate_handler![get_session, set_session, device_name, local_status, action])
         .setup(move |app| {
             let handle = app.handle().clone();
+            let _ = APP.set(handle.clone());
 
             // First run: start with the computer by default. Turning it off is one switch away.
             let first = dirs::data_dir().map(|d| d.join("keel").join(".autostart-set"));
@@ -203,22 +251,20 @@ pub fn run() {
                 })
                 .build(app)?;
 
-            if let Some(w) = app.get_webview_window("main") {
-                let w2 = w.clone();
-                w.on_window_event(move |ev| {
-                    if let tauri::WindowEvent::CloseRequested { api, .. } = ev {
-                        api.prevent_close();
-                        let _ = w2.hide();
-                    }
-                });
-                if !hidden {
-                    let _ = w.show();
-                }
+            if !hidden {
+                show_main(&handle);
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Keel");
+        .build(tauri::generate_context!())
+        .expect("error while running Keel")
+        .run(|_app, event| match event {
+            // Closing the last window must not quit: limits only hold while Keel runs. Only
+            // the tray's Quit (an explicit exit code) ends the process.
+            RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
+            RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } if label == "main" => release_memory(),
+            _ => {}
+        });
 }
 
 /// Long enough to read, short enough not to feel like a hostage screen.

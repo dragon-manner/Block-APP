@@ -88,17 +88,10 @@ pub fn today() -> String {
     Local::now().format("%Y-%m-%d").to_string()
 }
 
-/// A desktop notification, best effort: the coach's reminders (Enforce.nudge). Linux has
-/// notify-send on every desktop Keel supports; elsewhere the in-app card says the same thing.
+/// A desktop notification, best effort: the coach's reminders (Enforce.nudge), through the
+/// notification plugin (a toast on Windows, a desktop notification on Linux).
 fn notify(title: &str, body: &str) {
-    #[cfg(target_os = "linux")]
-    {
-        let _ = std::process::Command::new("notify-send").args(["-a", "Keel", "-u", "critical", title, body]).spawn();
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (title, body);
-    }
+    crate::notify(title, body);
 }
 
 pub fn now_ms() -> i64 {

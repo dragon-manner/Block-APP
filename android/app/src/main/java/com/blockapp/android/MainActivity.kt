@@ -145,11 +145,16 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         web?.onResume()
+        web?.resumeTimers()
         (application as BlockApplication).onAppForeground()
     }
 
     override fun onPause() {
+        // onPause alone stops rendering but not JavaScript: the UI's clocks, polling and
+        // socket kept the CPU awake with the app in the background. Enforcement and sync are
+        // native (KeelSync, the accessibility service) and don't need the page.
         web?.onPause()
+        web?.pauseTimers()
         super.onPause()
     }
 

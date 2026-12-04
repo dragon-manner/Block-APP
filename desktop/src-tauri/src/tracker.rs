@@ -219,11 +219,43 @@ impl Tracker {
 #[cfg(windows)]
 mod win {
     use super::Win;
-    use windows_sys::Win32::Foundation::{CloseHandle, HWND};
+    use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM};
     use windows_sys::Win32::System::SystemInformation::GetTickCount;
     use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, PostMessageW, WM_CLOSE};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, PostMessageW, WM_CLOSE};
+
+    /// The executable name of a process, lowercased, without ".exe".
+    unsafe fn exe_of(pid: u32) -> Option<String> {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len);
+        CloseHandle(h);
+        if ok == 0 {
+            return None;
+        }
+        let path = String::from_utf16_lossy(&buf[..len as usize]);
+        let exe = path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+        Some(exe.strip_suffix(".exe").unwrap_or(&exe).to_string())
+    }
+
+    /// Store apps (Netflix, WhatsApp, Spotify from the Store) all run inside one frame host
+    /// window, so the foreground process reads as "applicationframehost" for every one of them.
+    /// The real app is the child window owned by a different process.
+    unsafe extern "system" fn child_pid(child: HWND, data: LPARAM) -> BOOL {
+        let st = &mut *(data as *mut (u32, u32));
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(child, &mut pid);
+        if pid != 0 && pid != st.0 {
+            st.1 = pid;
+            return 0; // found it: stop enumerating
+        }
+        1
+    }
 
     pub fn active() -> Option<Win> {
         unsafe {
@@ -236,20 +268,16 @@ mod win {
             let mut title = [0u16; 512];
             let n = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32);
             let title = String::from_utf16_lossy(&title[..n.max(0) as usize]);
-            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if h.is_null() {
-                return None;
+            let mut app = exe_of(pid)?;
+            if app == "applicationframehost" {
+                let mut st: (u32, u32) = (pid, 0);
+                EnumChildWindows(hwnd, Some(child_pid), &mut st as *mut (u32, u32) as LPARAM);
+                if st.1 != 0 {
+                    if let Some(real) = exe_of(st.1) {
+                        app = real;
+                    }
+                }
             }
-            let mut buf = [0u16; 1024];
-            let mut len = buf.len() as u32;
-            let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len);
-            CloseHandle(h);
-            if ok == 0 {
-                return None;
-            }
-            let path = String::from_utf16_lossy(&buf[..len as usize]);
-            let exe = path.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
-            let app = exe.strip_suffix(".exe").unwrap_or(&exe).to_string();
             Some(Win { app, title, handle: (hwnd as isize).to_string() })
         }
     }

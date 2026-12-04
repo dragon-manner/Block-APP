@@ -423,11 +423,15 @@ export function HatchDefs() {
   );
 }
 
+/** A clock for countdowns. It doesn't tick while the page is hidden (a background tab, the
+ *  phone app in the background): re-rendering a page nobody sees only burns battery. */
 export function useNow(ms = 1000) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(t);
+    const t = setInterval(() => !document.hidden && setNow(Date.now()), ms);
+    const v = () => !document.hidden && setNow(Date.now());
+    document.addEventListener('visibilitychange', v);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', v); };
   }, [ms]);
   return now;
 }

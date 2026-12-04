@@ -114,7 +114,7 @@ function Shell() {
         </div>
         <nav>
           {routes.map((r) => (
-            <button key={r.id} class={cls('side-link', route.value === r.id && 'on')} style={{ '--nav': r.hue } as any} onClick={() => go(r.id)}>
+            <button key={r.id} class={cls('side-link', route.value === r.id && 'on')} style={{ '--nav': r.hue } as any} title={r.label} aria-label={r.label} onClick={() => go(r.id)}>
               <Icon name={r.icon} size={19} />
               <span>{r.label}</span>
               {badge[r.id] && <em class="badge">{badge[r.id]}</em>}
@@ -217,5 +217,9 @@ function App() {
 const setAppHeight = () => document.documentElement.style.setProperty('--app-h', `${innerHeight}px`);
 setAppHeight();
 addEventListener('resize', setAppHeight);
+// Hidden page: every CSS loop pauses (styles.css :root.idle).
+const setIdle = () => document.documentElement.classList.toggle('idle', document.hidden);
+setIdle();
+document.addEventListener('visibilitychange', setIdle);
 
 render(<App />, document.getElementById('app')!);

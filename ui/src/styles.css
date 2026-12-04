@@ -174,7 +174,8 @@ main { min-width: 0; padding: calc(30px + var(--safe-t)) 36px 64px; }
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
 @media (max-width: 1000px) { .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 760px) { .grid-2, .grid-3 { grid-template-columns: minmax(0, 1fr); gap: 12px; } .panel { padding: 16px; border-radius: 20px; } }
+@media (max-width: 640px) { .grid-2, .grid-3 { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
+@media (max-width: 760px) { .panel { padding: 16px; border-radius: 20px; } }
 
 /* ---- Buttons ---- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 18px; border-radius: 14px; font-weight: 700; transition: transform .1s ease, background .12s ease, filter .12s; user-select: none; white-space: nowrap; }
@@ -822,3 +823,37 @@ main { min-width: 0; padding: calc(30px + var(--safe-t)) 36px 64px; }
 @keyframes lanternsway { to { transform: rotate(4deg); } }
 /* During a festival the brand mark wears its colour. */
 :root[data-festival] .brand-mark { background: var(--festival); }
+
+/* ---- Every screen ----
+   Phones (< 640): one column, floating tab bar. Tablets in portrait (640-880): the tab bar,
+   two columns, a wider gutter. Small laptops and tablets in landscape (881-1180): the sidebar
+   folds to an icon rail so content gets the width. Big monitors (> 1500): a wider page. */
+@media (min-width: 641px) and (max-width: 880px) {
+  main { padding: calc(24px + var(--safe-t)) 24px calc(104px + var(--safe-b)); }
+  .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tabbar { left: 50%; right: auto; width: min(560px, calc(100% - 48px)); transform: translateX(-50%); }
+  .today-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero-text h1 { font-size: 38px; }
+}
+@media (min-width: 881px) and (max-width: 1180px) {
+  .shell { grid-template-columns: 78px minmax(0, 1fr); }
+  .side { padding: 20px 10px; align-items: center; }
+  .brand { padding: 0; }
+  .brand > span:last-child, .side-link > span, .side-foot { display: none; }
+  .side nav { width: 100%; }
+  .side-link { justify-content: center; padding: 0; height: 46px; }
+  .side-link .badge { position: absolute; top: 4px; right: 6px; margin: 0; }
+  main { padding: calc(26px + var(--safe-t)) 26px 56px; }
+}
+@media (min-width: 1500px) {
+  .page, .offline-bar, .update-bar { max-width: 1280px; }
+}
+/* Short screens (phones in landscape): less hero, more content. */
+@media (max-height: 520px) and (max-width: 1000px) {
+  .hero-text h1 { font-size: 26px; }
+  .hero-mood { display: none; }
+}
+
+/* Nothing animates while it can't be seen: a hidden page (document hidden) or a scene
+   scrolled out of view (Scene.tsx sets .paused). Saves battery on phones and CPU on desktops. */
+:root.idle *, :root.idle *::before, :root.idle *::after, .scene.paused * { animation-play-state: paused !important; }
