@@ -1,6 +1,6 @@
 [package]
 name = "keel"
-version = "2.7.2"
+version = "2.8.0"
 description = "Canopy: screen time, limits and focus across every device"
 edition = "2021"
 
