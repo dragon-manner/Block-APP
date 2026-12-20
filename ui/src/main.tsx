@@ -2,7 +2,9 @@ import { render } from 'preact';
 import { BrandMark } from './components/BrandMark';
 import { useEffect, useState } from 'preact/hooks';
 import { boot, booted, connect, link, refresh, say, session, signOut, state, toast } from './api';
-import { bridge, haptic, motionReduced, pageHidden } from './bridge';
+import { bridge, motionReduced, pageHidden } from './bridge';
+import { applyLook, celebrate, installHaptics } from './fx';
+import { Pip, PipSays, pipFor, type PipMood } from './components/Pip';
 import { HatchDefs, Icon, Medal, TIERS } from './components/ui';
 import { UpdateBanner } from './components/UpdateBanner';
 import { cls, dur, plural, reelTotal } from './lib';
@@ -66,7 +68,7 @@ function AchievementPops() {
     const fresh = got.filter((a) => a.unlocked > seen).sort((a, b) => a.unlocked - b.unlocked || a.tier - b.tier);
     if (!fresh.length) return;
     bridge.pref('achSeen', String(newest));
-    haptic('success');
+    celebrate({ big: true });
     setQueue((q) => [...q, ...fresh.filter((f) => !q.some((x) => x.id === f.id))]);
   }, [list.map((a) => a.unlocked).join()]);
   const cur = queue[0];
@@ -107,8 +109,13 @@ function Shell() {
     addEventListener('keydown', k);
     return () => removeEventListener('keydown', k);
   }, [more]);
+  const pip = s ? pipFor(s) : null;
+  const primary = routes.filter((r) => r.primary);
+  const tabIndex = Math.max(0, primary.findIndex((r) => r.id === route.value));
+  const onPrimary = primary.some((r) => r.id === route.value);
   return (
-    <div class={cls('shell', bridge.kind === 'android' && 'is-android')}>
+    <div class={cls('shell', bridge.kind === 'android' && 'is-android')} data-route={route.value}>
+      <Ambient />
       <aside class="side">
         <div class="brand">
           <span class="brand-mark"><BrandMark /></span>
@@ -125,6 +132,12 @@ function Shell() {
         </nav>
         {s && (
           <div class="side-foot">
+            {pip && (
+              <div class="side-pip">
+                <PipSays mood={pip.mood} lines={[]} size={50} />
+                <span>{pip.lines[0]}</span>
+              </div>
+            )}
             <div class="side-stat"><Icon name="coffee" size={15} /> Free time <b>{s.wallet.breaks} min</b></div>
             <div class="side-stat"><Icon name="coin" size={15} /> Coins <b>{s.wallet.coins}</b></div>
             <div class="side-stat"><Icon name="flame" size={15} /> Streak <b>{plural(s.wallet.streak, 'day')}</b></div>
@@ -141,14 +154,15 @@ function Shell() {
         <div key={route.value} style={{ display: 'contents' }}><Screen /></div>
       </main>
       <nav class="tabbar">
-        {routes.filter((r) => r.primary).map((r) => (
+        <span class="tab-ind" style={{ '--i': onPrimary ? tabIndex : primary.length } as any} aria-hidden="true" />
+        {primary.map((r) => (
           <button key={r.id} class={cls('tab', route.value === r.id && 'on')} style={{ '--nav': r.hue } as any} onClick={() => go(r.id)}>
             <Icon name={r.icon} size={21} />
             <span>{r.label}</span>
             {badge[r.id] && <em class="badge">{badge[r.id]}</em>}
           </button>
         ))}
-        <button class={cls('tab', !routes.find((r) => r.id === route.value)?.primary && 'on')} onClick={() => { haptic('tick'); setMore(true); }}>
+        <button class={cls('tab', !onPrimary && 'on')} style={{ '--nav': routes.find((r) => r.id === route.value)?.hue } as any} onClick={() => setMore(true)}>
           <Icon name="more" size={21} />
           <span>More</span>
           {moreBadge && <em class="badge">•</em>}
@@ -157,6 +171,7 @@ function Shell() {
       {more && (
         <div class="sheet-backdrop" onClick={() => setMore(false)}>
           <div class="sheet" role="dialog" aria-modal="true" aria-label="More" onClick={(e) => e.stopPropagation()}>
+            {pip && <div class="more-pip"><PipSays mood={pip.mood} lines={pip.lines} size={64} /></div>}
             <div class="more-list">
               {routes.filter((r) => !r.primary).map((r) => (
                 <button key={r.id} class={cls('more-item', route.value === r.id && 'on')} style={{ '--nav': r.hue } as any} onClick={() => { setMore(false); go(r.id); }}>
@@ -175,14 +190,35 @@ function Shell() {
   );
 }
 
+const TOAST_MOOD: Record<string, PipMood> = { good: 'cheer', bad: 'worried', plain: 'happy' };
+
+/** The page's light: three soft pools under the glass, the first in the page's own hue. Static
+ *  (no loop), so it costs one paint, not one per frame. */
+function Ambient() {
+  return <div class="ambient" aria-hidden="true"><i class="a1" /><i class="a2" /><i class="a3" /></div>;
+}
+
+function Splash() {
+  return (
+    <div class="splash">
+      <Ambient />
+      <div class="splash-in">
+        <Pip mood="wave" size={120} />
+        <b>Canopy</b>
+      </div>
+    </div>
+  );
+}
+
 /** Signed in, but the first load failed. Limits still hold on the device; this only says so. */
 function Unreachable() {
   const [busy, setBusy] = useState(false);
-  if (link.value !== 'offline') return <div class="splash"><span class="brand-mark big pulse"><BrandMark /></span></div>;
+  if (link.value !== 'offline') return <Splash />;
   return (
     <div class="splash">
+      <Ambient />
       <div class="unreachable">
-        <span class="brand-mark big"><BrandMark /></span>
+        <Pip mood="sad" size={120} />
         <h2>Can't reach your Canopy server</h2>
         <p class="muted">{session.value?.server.replace(/^https?:\/\//, '')} isn't answering. This device keeps enforcing the limits it last received.</p>
         <button class="btn btn-primary" disabled={busy} onClick={async () => { setBusy(true); await refresh(); connect(); setBusy(false); }}>{busy ? 'Trying…' : 'Try again'}</button>
@@ -208,9 +244,9 @@ function App() {
   const t = toast.value;
   return (
     <>
-      {!booted.value ? <div class="splash"><span class="brand-mark big"><BrandMark /></span></div> : session.value && state.value ? <Shell /> : session.value ? <Unreachable /> : <Login />}
+      {!booted.value ? <Splash /> : session.value && state.value ? <Shell /> : session.value ? <Unreachable /> : <Login />}
       <HatchDefs />
-      {t && <div key={t.id} class={cls('toast', 'toast-' + t.tone)} role="status">{t.text}</div>}
+      {t && <div key={t.id} class={cls('toast', 'toast-' + t.tone)} role="status"><Pip still mood={TOAST_MOOD[t.tone]} size={36} /><span>{t.text}</span></div>}
     </>
   );
 }
@@ -220,6 +256,8 @@ function App() {
 const setAppHeight = () => document.documentElement.style.setProperty('--app-h', `${innerHeight}px`);
 setAppHeight();
 addEventListener('resize', setAppHeight);
+applyLook();
+installHaptics();
 // Hidden page: every CSS loop pauses (styles.css :root.idle).
 const setIdle = () => document.documentElement.classList.toggle('idle', pageHidden());
 document.documentElement.classList.toggle('reduce-motion', motionReduced());

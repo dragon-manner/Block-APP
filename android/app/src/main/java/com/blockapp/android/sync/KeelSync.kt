@@ -1,6 +1,11 @@
 package com.blockapp.android.sync
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.PowerManager
 import android.util.Log
 import com.blockapp.android.BlockApplication
 import com.blockapp.android.data.BlockRepository
@@ -12,6 +17,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -42,6 +50,13 @@ import java.util.concurrent.TimeUnit
  *
  * Owned by [BlockApplication]; nothing else starts it. Every network failure degrades to the
  * last stored [Policy], never to a crash (invariant 9).
+ *
+ * With the screen off nothing can be used or blocked, so the phone stops paying for real time:
+ * reports slow to every [REPORT_SCREEN_OFF_MS] and the socket closes after
+ * [SOCKET_SLEEP_AFTER_MS]. Screen on reports, refetches enforcement and reconnects at once, so
+ * a focus started on the laptop while the phone slept is in force within about a second of
+ * waking it (and the stored [Policy] holds meanwhile). The 30s report and the socket's 25s
+ * ping used to wake the radio all night, and each report replayed the day's usage events.
  */
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class KeelSync(private val app: BlockApplication, private val repository: BlockRepository, private val scope: CoroutineScope) {
@@ -58,6 +73,8 @@ class KeelSync(private val app: BlockApplication, private val repository: BlockR
     private val refreshCh = Channel<Unit>(Channel.CONFLATED)
     private var socket: WebSocket? = null
     private var loops: Job? = null
+    private val screenOn = MutableStateFlow(true)
+    private var screenWatched = false
 
     @Volatile var lastSync: Long = 0L
         private set
@@ -94,7 +111,41 @@ class KeelSync(private val app: BlockApplication, private val repository: BlockR
 
     fun start() {
         Policy.load(app)
+        watchScreen()
         restart()
+    }
+
+    private fun watchScreen() {
+        if (screenWatched) return
+        screenWatched = true
+        screenOn.value = app.getSystemService(PowerManager::class.java)?.isInteractive ?: true
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val on = intent.action == Intent.ACTION_SCREEN_ON
+                screenOn.value = on
+                if (on) {
+                    kick.trySend(Unit)
+                    refreshCh.trySend(Unit)
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        }
+        // Screen broadcasts are only delivered to receivers registered at runtime. Android 13
+        // wants an export flag on those; system broadcasts still reach a not-exported one.
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                app.registerReceiver(receiver, filter)
+            }
+        }.onFailure {
+            // Without it the loops behave as before, always awake: costlier, never wrong.
+            Log.w(TAG, "screen receiver failed", it)
+            screenOn.value = true
+        }
     }
 
     private fun restart() {
@@ -163,7 +214,7 @@ class KeelSync(private val app: BlockApplication, private val repository: BlockR
                 if (n % STATUS_EVERY == 0) call("POST", "/device/status", statusPayload())
                 n++
             }
-            withTimeoutOrNull(REPORT_MS) { kick.receive() }
+            withTimeoutOrNull(if (screenOn.value) REPORT_MS else REPORT_SCREEN_OFF_MS) { kick.receive() }
         }
     }
 
@@ -190,6 +241,8 @@ class KeelSync(private val app: BlockApplication, private val repository: BlockR
         var backoff = 1_000L
         while (true) {
             val s = session() ?: return
+            // Nothing to push to while the screen is off; waking reconnects (watchScreen).
+            screenOn.first { it }
             val closed = Channel<Unit>(Channel.CONFLATED)
             val url = s.server.replaceFirst("http", "ws") + "/api/ws?token=" + java.net.URLEncoder.encode(s.token, "UTF-8")
             socket = http.newWebSocket(
@@ -213,7 +266,24 @@ class KeelSync(private val app: BlockApplication, private val repository: BlockR
                     }
                 },
             )
-            closed.receive()
+            val slept = coroutineScope {
+                val sleeper = launch {
+                    screenOn.collectLatest { on ->
+                        if (!on) {
+                            delay(SOCKET_SLEEP_AFTER_MS)
+                            socket?.close(1000, "screen off")
+                        }
+                    }
+                }
+                closed.receive()
+                sleeper.cancel()
+                !screenOn.value
+            }
+            // Closed on purpose for the night: no backoff, reconnect as soon as the screen is on.
+            if (slept) {
+                backoff = 1_000L
+                continue
+            }
             delay(backoff)
             backoff = (backoff * 2).coerceAtMost(30_000L)
         }
@@ -302,6 +372,12 @@ class KeelSync(private val app: BlockApplication, private val repository: BlockR
         const val TAG = "KeelSync"
         /** Each report also returns fresh enforcement; the socket makes the usual case ~1s. */
         const val REPORT_MS = 30_000L
+
+        /** With the screen off usage can't grow; this only keeps the device's last-seen fresh. */
+        const val REPORT_SCREEN_OFF_MS = 5 * 60_000L
+
+        /** A glance at the lock screen shouldn't cost a reconnect, a pocketed phone should. */
+        const val SOCKET_SLEEP_AFTER_MS = 60_000L
         /** Device status (permissions) rides along every this many reports: ~5 minutes. */
         const val STATUS_EVERY = 10
         /** Coalesces a fast swipe streak into one request without delaying the other devices. */

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { act, api, session, signOut, state } from '../api';
-import { bridge, motionReduced } from '../bridge';
+import { bridge, haptic, hapticsOn, motionReduced, setHaptics } from '../bridge';
+import { applyLook, isLite } from '../fx';
 import { Button, Icon, PageHead, Panel, Seg, Sheet, Toggle } from '../components/ui';
 import { ago, cls, deviceColor } from '../lib';
 import type { Device } from '../types';
@@ -85,13 +86,23 @@ export function Devices() {
   const s = state.value!;
   const [edit, setEdit] = useState<Device | null>(null);
   const [motion, setMotion] = useState(bridge.pref('motion') || 'on');
+  const [look, setLook] = useState(bridge.pref('look') || 'auto');
+  const [buzz, setBuzz] = useState(hapticsOn());
   const [name, setName] = useState('');
   return (
     <div class="page">
       <PageHead title="Devices" sub="Everything signed in to this account. Each one reports usage and enforces the same limits." />
       <ThisDevice />
-      <Panel title="Animations" action={<Seg options={[{ value: 'on', label: 'On' }, { value: 'system', label: 'Like the system' }, { value: 'off', label: 'Off' }]} value={motion} onChange={(v: string) => { bridge.pref('motion', v); setMotion(v); document.documentElement.classList.toggle('reduce-motion', motionReduced()); }} />}>
-        <p class="muted small">Moving trees, weather, festivals and counters. "Like the system" follows {bridge.platform === 'windows' ? "Windows' Animation effects setting" : bridge.platform === 'android' ? "Android's Remove animations setting" : "your system's reduce-motion setting"}, which turns them all off when it's off.</p>
+      <Panel title="Look and feel">
+        <div class="feel-row">
+          <span class="grow"><b>Animations</b><span class="muted small block">Pip, moving trees, weather and counters. "System" follows {bridge.platform === 'windows' ? "Windows' Animation effects setting" : bridge.platform === 'android' ? "Android's Remove animations setting" : "your system's reduce-motion setting"}.</span></span>
+          <Seg options={[{ value: 'on', label: 'On' }, { value: 'system', label: 'System' }, { value: 'off', label: 'Off' }]} value={motion} onChange={(v: string) => { bridge.pref('motion', v); setMotion(v); document.documentElement.classList.toggle('reduce-motion', motionReduced()); }} />
+        </div>
+        <div class="feel-row">
+          <span class="grow"><b>Glass</b><span class="muted small block">Lite drops the live blur and thins the weather, for older or low-memory devices. Auto picks it on {isLite() && look === 'auto' ? 'this one' : 'those'}.</span></span>
+          <Seg options={[{ value: 'auto', label: 'Auto' }, { value: 'full', label: 'Full' }, { value: 'lite', label: 'Lite' }]} value={look} onChange={(v: string) => { bridge.pref('look', v); setLook(v); applyLook(); }} />
+        </div>
+        <Toggle on={buzz} onChange={(v) => { setHaptics(v); setBuzz(v); if (v) haptic('success'); }} label="Vibration" sub={bridge.kind === 'android' ? "Taps, wins and walls. The phone's own touch-feedback setting still applies." : 'Taps and wins, where the browser can vibrate.'} />
       </Panel>
       <Panel title="All devices">
         <div class="device-list">

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -143,6 +144,13 @@ private fun titleFor(reason: String, reels: Boolean, app: String) = when (reason
     else -> "Blocked"
 }
 
+private fun pipMoodFor(reason: String, reels: Boolean) = when (reason) {
+    "quiet" -> PipMood.SLEEPY
+    "lockdown" -> PipMood.WORRIED
+    "reels" -> if (reels) PipMood.WORRIED else PipMood.STERN
+    else -> PipMood.STERN
+}
+
 private fun clock(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)
@@ -200,12 +208,17 @@ private fun Wall(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        if (identity != null) {
-            Box(Modifier.graphicsLayer { translationX = shake.value }) {
-                AppIcon(identity, 72)
+        // Pip holds the door, with the blocked app's icon at its feet (the shake lands on the
+        // icon, so it reads as the app being turned away, not Pip).
+        Box(contentAlignment = Alignment.BottomEnd) {
+            PipArt(pipMoodFor(reason, reels), size = 124.dp)
+            if (identity != null) {
+                Box(Modifier.offset(x = 8.dp, y = 2.dp).graphicsLayer { translationX = shake.value }) {
+                    AppIcon(identity, 46)
+                }
             }
-            Spacer(Modifier.height(24.dp))
         }
+        Spacer(Modifier.height(22.dp))
         Text(
             titleFor(reason, reels, identity?.label ?: "This app"),
             style = MaterialTheme.typography.headlineLarge,

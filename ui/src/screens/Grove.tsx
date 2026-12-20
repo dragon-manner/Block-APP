@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { act, api, apiCached, say, state } from '../api';
 import { haptic } from '../bridge';
+import { celebrate } from '../fx';
 import { go } from '../nav';
 import { Button, Count, Icon, PageHead, Panel, Sheet } from '../components/ui';
 import { Stat } from '../components/charts';
@@ -70,7 +71,7 @@ function shiftWeek(week: string, n: number) {
 export async function claim(q: Quest) {
   const r = await act(() => api('POST', `/quests/${q.id}/claim`));
   if (r) {
-    haptic('success');
+    celebrate();
     say(`${q.title}: +${r.coins} coins${r.breaks ? `, +${r.breaks} min free time` : ''}`, 'good');
   }
 }

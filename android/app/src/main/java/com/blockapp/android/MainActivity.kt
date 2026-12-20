@@ -2,6 +2,7 @@ package com.blockapp.android
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -9,8 +10,13 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
 import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -26,6 +32,8 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -58,6 +66,13 @@ class MainActivity : ComponentActivity() {
     private var screen by mutableStateOf(Screen.Hub)
     private var web: WebView? = null
 
+    /** Bumped to throw away the hub's WebView and build a fresh one (see [releaseWebView]). */
+    private var webGen by mutableIntStateOf(0)
+    private var stopped = false
+    private var lastRendererGone = 0L
+    private val main = Handler(Looper.getMainLooper())
+    private val releaseIdleWeb = Runnable { releaseWebView(rebuild = false) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -88,11 +103,34 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Hub() {
         BackHandler(enabled = web?.canGoBack() == true) { web?.goBack() }
-        AndroidView(
-            modifier = Modifier.fillMaxSize().systemBarsPadding(),
-            factory = { obtainWebView().also { (it.parent as? ViewGroup)?.removeView(it) } },
-        )
+        // Keyed so a released WebView (renderer gone, or idle in the background) is replaced by
+        // a fresh one instead of the AndroidView holding on to a destroyed instance.
+        key(webGen) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize().systemBarsPadding(),
+                factory = { obtainWebView().also { (it.parent as? ViewGroup)?.removeView(it) } },
+            )
+        }
     }
+
+    /**
+     * Lets go of the hub's WebView and its memory. Called when its renderer died, when the hub
+     * has been out of sight for [WEB_IDLE_RELEASE_MS], and on real memory pressure while out of
+     * sight. This process also runs the accessibility service and KeelSync, and a WebView it
+     * holds for nobody is the biggest thing in it: OEM background killers (MIUI, ColorOS) pick
+     * processes by size, and killing this one switches enforcement off until the next start.
+     *
+     * With [rebuild] the hub builds a new one at once (it is on screen); otherwise the next
+     * [onStart] does, so a hidden hub never reloads the page for nobody.
+     */
+    private fun releaseWebView(rebuild: Boolean) {
+        val v = web ?: return
+        web = null
+        (v.parent as? ViewGroup)?.removeView(v)
+        runCatching { v.destroy() }
+        if (rebuild) webGen++
+    }
+
 
     private var pendingGeo: Pair<String, GeolocationPermissions.Callback>? = null
     private val askLocation = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -108,7 +146,13 @@ class MainActivity : ComponentActivity() {
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
         val view = WebView(this)
-        view.setBackgroundColor(Color.parseColor("#0B0E0C"))
+        view.setBackgroundColor(Color.parseColor("#070A08"))
+        // pauseTimers() in onPause is process-wide and outlives the WebView it was called on, so
+        // a WebView built after a release would start with every JS timer frozen.
+        view.resumeTimers()
+        // Out of sight, the page's renderer may be killed first when memory is short, instead of
+        // this process; onRenderProcessGone below rebuilds it.
+        view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
         view.settings.javaScriptEnabled = true
         view.settings.domStorageEnabled = true
         view.settings.allowFileAccess = false
@@ -124,6 +168,26 @@ class MainActivity : ComponentActivity() {
         view.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest): WebResourceResponse? =
                 loader.shouldInterceptRequest(request.url)
+
+            // Without this override, a renderer killed for memory in the background (or one
+            // that crashed) kills the whole app process, and with it the accessibility service:
+            // enforcement off until the next start. Here the dead WebView is dropped and the hub
+            // builds a new one. A second death within [RENDERER_RETRY_MS] waits that long before
+            // the next try, so a renderer that crashes on load can't spin in a tight loop.
+            override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
+                Log.w(TAG, "WebView renderer gone (crashed=${detail.didCrash()})")
+                val now = SystemClock.elapsedRealtime()
+                val again = now - lastRendererGone < RENDERER_RETRY_MS
+                lastRendererGone = now
+                if (v === web) {
+                    releaseWebView(rebuild = !stopped && !again)
+                    if (again) main.postDelayed({ if (web == null && !stopped) webGen++ }, RENDERER_RETRY_MS)
+                } else {
+                    (v.parent as? ViewGroup)?.removeView(v)
+                    runCatching { v.destroy() }
+                }
+                return true
+            }
 
             // Only the bundled UI runs in here, next to the bridge; any other page opens in the
             // browser, where it can't call KeelAndroid.
@@ -163,6 +227,27 @@ class MainActivity : ComponentActivity() {
         return view
     }
 
+    override fun onStart() {
+        super.onStart()
+        stopped = false
+        main.removeCallbacks(releaseIdleWeb)
+        if (web == null) webGen++
+    }
+
+    override fun onStop() {
+        stopped = true
+        main.removeCallbacks(releaseIdleWeb)
+        main.postDelayed(releaseIdleWeb, WEB_IDLE_RELEASE_MS)
+        super.onStop()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // The system says this process is on its background list: give the page back now
+        // rather than in ten minutes.
+        if (stopped && level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) releaseWebView(rebuild = false)
+    }
+
     override fun onResume() {
         super.onResume()
         web?.onResume()
@@ -180,12 +265,25 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        main.removeCallbacks(releaseIdleWeb)
         web?.destroy()
         web = null
         super.onDestroy()
     }
 
     private companion object {
+        const val TAG = "MainActivity"
         const val ASSET_HOST = "appassets.androidplatform.net"
+
+        /**
+         * How long the hub may sit out of sight before its WebView is released. Coming back
+         * after that costs a reload (well under a second from local assets); keeping it costs
+         * the process ~100MB the whole time. Same idea as the desktop app destroying its window
+         * after ten minutes closed.
+         */
+        const val WEB_IDLE_RELEASE_MS = 10 * 60_000L
+
+        /** A second renderer death this soon after the first waits this long before a rebuild. */
+        const val RENDERER_RETRY_MS = 10_000L
     }
 }

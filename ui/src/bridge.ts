@@ -118,7 +118,43 @@ export function motionReduced() {
   return m === 'off' || (m === 'system' && matchMedia('(prefers-reduced-motion: reduce)').matches);
 }
 
-export function haptic(kind: 'tap' | 'success' | 'reject' | 'tick' = 'tap') {
-  if (bridge.kind === 'android') void bridge.action('haptic', kind);
-  else if (navigator.vibrate && kind !== 'tick') navigator.vibrate(kind === 'reject' ? [30, 40, 30] : 12);
+export type HapticKind = 'tap' | 'success' | 'reject' | 'tick' | 'celebrate';
+
+let lastHaptic = 0;
+let lastKind: HapticKind = 'tap';
+/** When the last haptic played (performance.now()), for fx.ts's tap-anywhere listener. */
+export const hapticAt = () => lastHaptic;
+
+/**
+ * Android plays these through KeelBridge → util/Haptics (crisp primitives where the phone has
+ * them; the in-app Vibration switch and the system's touch-feedback setting both still mute
+ * them). Elsewhere navigator.vibrate, which desktop browsers ignore. A tap within 40ms of
+ * another haptic is dropped: two handlers on one press used to buzz twice.
+ */
+/** The Vibration switch (Devices → Look and feel). On Android it is also handed to the native
+ *  side (util/Haptics.setEnabled), so the block walls and setup screens go quiet with it. */
+export function hapticsOn() {
+  return bridge.pref('haptics') !== 'off';
+}
+
+export function setHaptics(on: boolean) {
+  bridge.pref('haptics', on ? 'on' : 'off');
+  if (bridge.kind === 'android') {
+    try { void bridge.action('hapticsEnabled', on ? 'on' : 'off'); } catch {}
+  }
+}
+
+export function haptic(kind: HapticKind = 'tap') {
+  if (!hapticsOn()) return;
+  const now = performance.now();
+  if ((kind === 'tap' || kind === 'tick') && now - lastHaptic < 40 && lastKind !== 'tick') return;
+  lastHaptic = now;
+  lastKind = kind;
+  if (bridge.kind === 'android') {
+    try { void bridge.action('haptic', kind); } catch {}
+  } else if (typeof navigator.vibrate === 'function' && kind !== 'tick') {
+    try {
+      navigator.vibrate(kind === 'reject' ? [30, 40, 30] : kind === 'celebrate' ? [14, 50, 14, 50, 28] : kind === 'success' ? [12, 60, 18] : 10);
+    } catch {}
+  }
 }

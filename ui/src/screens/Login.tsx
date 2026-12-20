@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { authCall, DEFAULT_SERVER } from '../api';
 import { bridge } from '../bridge';
 import { Button, Field } from '../components/ui';
-import { Tree } from '../components/Tree';
+import { PipSays } from '../components/Pip';
 
 export function Login() {
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -28,11 +28,8 @@ export function Login() {
 
   return (
     <div class="login">
-      <div class="login-art" aria-hidden="true">
-        <Tree seed={7} minutes={90} size={120} />
-        <Tree seed={18} minutes={60} size={92} />
-        <Tree seed={42} minutes={45} size={104} />
-      </div>
+      <div class="ambient" aria-hidden="true"><i class="a1" /><i class="a2" /><i class="a3" /></div>
+      <PipSays mood="wave" size={86} lines={mode === 'register' ? ["Welcome! I'm Pip. Let's grow your first tree.", 'One account for your phone, laptop and browser.'] : ["Hi! I'm Pip. Welcome back.", 'Sign in and let\'s grow a forest.']} />
       <h1 class="display">Canopy</h1>
       <p class="lede">One account across your phone, laptop and browser. Reels, apps and focus, all under one canopy.</p>
       <form class="login-form" onSubmit={submit}>

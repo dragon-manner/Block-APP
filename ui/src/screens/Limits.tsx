@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { act, api, catalog, say, state } from '../api';
 import { Button, Chips, Field, Icon, PageHead, Panel, Sheet, Stepper, Toggle } from '../components/ui';
 import { haptic } from '../bridge';
-import { categoryName, cls, distractingCategories, dur, plural, swatch, swatchText, targetInfo } from '../lib';
+import { categoryName, cls, distractingCategories, dur, plural, reelTotal, swatch, swatchText, targetInfo } from '../lib';
+import { Gloop, gloopLevel } from '../components/Pip';
 import type { Penalties, Rules } from '../types';
 
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -68,6 +69,10 @@ export function Limits() {
         <Rule id="reels" icon="reel" hue="#F07A45" title="Daily reels" open={openId === 'reels'} onToggle={toggleOpen}
           value={r.reelLimit === null ? 'Off' : r.reelLimit === 0 ? 'None at all' : `${r.reelLimit} a day`}
           sub={r.taper.enabled ? `Tapering ${r.taper.weeklyDrop}% a week to ${r.taper.goal}` : 'Phone and browsers share one count'}>
+          <div class="gloop-preview">
+            <Gloop level={gloopLevel(reelTotal(s.enforce), r.reelLimit)} size={84} />
+            <p class="small muted">Gloop has eaten <b class="ember">{plural(reelTotal(s.enforce), 'reel')}</b> today. {r.reelLimit === null ? 'With no limit it never gets full.' : r.reelLimit === 0 ? 'At none, any reel at all fills it.' : `At ${r.reelLimit} it is full and reels close on every device.`}</p>
+          </div>
           <Chips
             options={[...reelPresets.map((n) => ({ value: n, label: n === 0 ? 'None' : String(n) })), { value: -1, label: 'Off' }]}
             value={r.reelLimit === null ? -1 : reelPresets.includes(r.reelLimit) ? r.reelLimit : -2}

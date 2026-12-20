@@ -2,6 +2,7 @@ import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { haptic, pageHidden } from '../bridge';
 import { cls } from '../lib';
+import { Pip, type PipMood } from './Pip';
 
 // ---- Icons (stroke, 24 grid) ---------------------------------------------------------------
 
@@ -147,7 +148,7 @@ export function HoldButton({ children, onDone, ms = 1600, kind = 'danger' }: { c
   };
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
   return (
-    <button class={cls('btn', 'btn-' + kind, 'hold')} onPointerDown={down} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop} onContextMenu={(e) => e.preventDefault()}>
+    <button class={cls('btn', 'btn-' + kind, 'hold')} data-haptic="off" onPointerDown={down} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop} onContextMenu={(e) => e.preventDefault()}>
       <span class="hold-fill" style={{ transform: `scaleX(${p})` }} />
       <span class="hold-label">{children}</span>
     </button>
@@ -376,10 +377,12 @@ export function Legend({ items }: { items: { color: string; label: ComponentChil
   );
 }
 
-export function Empty({ icon = 'grove', title, children }: { icon?: string; title: string; children?: ComponentChildren }) {
+/** An empty state. With `pip` it is Pip who says so, for the big empty pages; the small cards
+ *  keep an icon, since three Pips on one screen stopped being a character and became wallpaper. */
+export function Empty({ icon = 'grove', title, children, pip }: { icon?: string; title: string; children?: ComponentChildren; pip?: PipMood }) {
   return (
     <div class="empty">
-      <Icon name={icon} size={28} />
+      {pip ? <Pip mood={pip} size={84} /> : <Icon name={icon} size={28} />}
       <strong>{title}</strong>
       {children && <p class="muted">{children}</p>}
     </div>

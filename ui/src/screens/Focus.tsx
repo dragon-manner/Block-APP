@@ -7,6 +7,8 @@ import { Tree, TreeShape, speciesName } from '../components/Tree';
 import { live } from '../components/weather';
 import { arrangeFor } from './Grove';
 import { Scene, skyFor } from '../components/Scene';
+import { Pip, PipSays } from '../components/Pip';
+import { celebrate } from '../fx';
 import { categoryName, clock, cls, currentPhase, distractingCategories, plural } from '../lib';
 import type { Focus } from '../types';
 
@@ -35,11 +37,12 @@ function Planted({ f, species, onAgain }: { f: Focus; species: string; onAgain: 
   const mins = f.workMin * f.cycles;
   const set = f.mode === 'pomodoro' && f.cycles >= 4;
   const brk = Math.floor(mins / 5) + (set ? 5 : 0);
-  useEffect(() => haptic('success'), []);
+  useEffect(() => celebrate({ big: true }), []);
   return (
     <Panel class="planted">
       <div class="planted-tree"><Tree seed={f.seed} species={species} minutes={mins} size={240} /></div>
       <h2>{speciesName(species || 'oak')} planted</h2>
+      <PipSays mood="cheer" size={72} lines={[`We did it! ${mins} minutes, one new ${speciesName(species || 'oak').toLowerCase()}.`, 'Look at it! I might cry. Happy tears.', 'Another round? I am so ready.']} />
       <div class="payout">
         <span class="tag good"><Icon name="coin" size={12} /> +{mins + (set ? 15 : 0)} coins</span>
         <span class="tag good"><Icon name="coffee" size={12} /> +{brk} min free time</span>
@@ -96,6 +99,7 @@ function Active({ f }: { f: Focus }) {
             <TreeShape live seed={f.seed} species={s.focusSpecies} minutes={Math.max(60, f.workMin * f.cycles)} growth={growth} />
           </g>
         </Scene>
+        <div class="living-pip" aria-hidden="true"><Pip mood={phase.kind === 'break' ? 'happy' : 'focus'} size={76} /></div>
         <div class="living-pct">{Math.round(Math.min(1, growth) * 100)}% grown</div>
       </div>
       <span class="eyebrow">{phase.kind === 'break' ? 'Break: apps are open' : f.mode === 'pomodoro' ? `Round ${round} of ${f.cycles}` : 'Deep focus'}</span>
@@ -154,6 +158,7 @@ function Setup() {
   return (
     <div class="grid-2 focus-setup">
       <Panel>
+        <PipSays class="setup-pip" mood="wave" size={64} lines={["Pick a length. I'll keep the distractions out.", '25 minutes is a great start.', 'Ready when you are!']} />
         <div class="setup-preview">
           <Tree key={species} class="pop" seed={(minutes * 7919 + cycles * 104729 + work) % 2147483647} species={species || undefined} minutes={workMin} growth={1} size={innerWidth < 520 ? 92 : 120} />
           <div>

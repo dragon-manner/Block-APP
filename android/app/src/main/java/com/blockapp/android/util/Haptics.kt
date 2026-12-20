@@ -43,6 +43,10 @@ object Haptics {
 
         /** A wall closed something. Firmer, so it's felt with the phone face-up on a table. */
         REJECT,
+
+        /** A real win in the shared UI: a tree planted, a wish claimed, an achievement. A short
+         *  rising run of taps, so it reads as a cheer and not as another confirm. */
+        CELEBRATE,
     }
 
     fun tick(context: Context) = perform(context, Kind.TICK)
@@ -97,6 +101,8 @@ object Haptics {
                 Kind.CLICK -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
                 Kind.CONFIRM -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK)
                 Kind.REJECT -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
+                // No predefined effect sounds like a cheer; three rising clicks as a waveform.
+                Kind.CELEBRATE -> VibrationEffect.createWaveform(longArrayOf(0, 14, 60, 18, 60, 30), -1)
             }
         }
         // Without amplitude control a motor plays everything at full strength, so the only
@@ -107,6 +113,7 @@ object Haptics {
             Kind.CLICK -> VibrationEffect.createOneShot(LEGACY_CLICK_MS, VibrationEffect.DEFAULT_AMPLITUDE)
             Kind.CONFIRM -> VibrationEffect.createWaveform(longArrayOf(0, 18, 70, 28), -1)
             Kind.REJECT -> VibrationEffect.createWaveform(longArrayOf(0, 40, 60, 40), -1)
+            Kind.CELEBRATE -> VibrationEffect.createWaveform(longArrayOf(0, 14, 60, 18, 60, 30), -1)
         }
     }
 
@@ -131,6 +138,11 @@ object Haptics {
                 .addPrimitive(click, 1f)
                 .addPrimitive(click, 1f, REJECT_GAP_MS)
                 .addPrimitive(tick, 1f, REJECT_GAP_MS)
+            Kind.CELEBRATE -> composition
+                .addPrimitive(tick, 1f)
+                .addPrimitive(click, CELEBRATE_FIRST_SCALE, CELEBRATE_GAP_MS)
+                .addPrimitive(click, CELEBRATE_SECOND_SCALE, CELEBRATE_GAP_MS)
+                .addPrimitive(click, 1f, CELEBRATE_GAP_MS)
         }
         return composition.compose()
     }
@@ -149,6 +161,11 @@ object Haptics {
     private const val CONFIRM_FIRST_SCALE = 0.5f
     private const val CONFIRM_GAP_MS = 70
     private const val REJECT_GAP_MS = 90
+
+    /** The cheer climbs: soft, firmer, full. Gaps under ~50ms blurred into one buzz on a Pixel. */
+    private const val CELEBRATE_FIRST_SCALE = 0.45f
+    private const val CELEBRATE_SECOND_SCALE = 0.7f
+    private const val CELEBRATE_GAP_MS = 60
 
     /** Pre-Android 10 fallback lengths: under ~10ms many older motors don't spin up at all. */
     private const val LEGACY_TICK_MS = 12L

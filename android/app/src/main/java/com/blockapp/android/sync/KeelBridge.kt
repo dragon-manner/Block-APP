@@ -49,9 +49,13 @@ class KeelBridge(private val context: Context, private val openNative: (String) 
                     "success" -> Haptics.Kind.CONFIRM
                     "reject" -> Haptics.Kind.REJECT
                     "tick" -> Haptics.Kind.TICK
+                    "celebrate" -> Haptics.Kind.CELEBRATE
                     else -> Haptics.Kind.CLICK
                 },
             )
+            // The shared UI's Vibration switch (Devices → Look and feel) also mutes the native
+            // walls and setup screens, so there is one switch, not two that disagree.
+            "hapticsEnabled" -> Haptics.setEnabled(context, arg != "off")
             // Every permission is fixed through the native setup, which knows the restricted-
             // settings dance (RestrictedSettings) that a plain Settings intent would hit.
             "openSetup", "openAccessibility", "openUsageAccess", "openAdmin", "openBattery" -> openNative("setup")
@@ -79,6 +83,7 @@ class KeelBridge(private val context: Context, private val openNative: (String) 
                 .put("usageAccess", UsageStatsProvider.hasUsageAccess(context))
                 .put("admin", DeviceAdminHelper.isAdminActive(context))
                 .put("battery", DeviceAdminHelper.isIgnoringBatteryOptimizations(context))
+                .put("haptics", Haptics.isEnabled(context))
                 .put("lastSync", app.sync.lastSync.takeIf { it > 0 } ?: JSONObject.NULL)
                 .put("syncError", app.sync.lastError ?: JSONObject.NULL)
                 .put("canRemoveProtection", !Policy.hardLocked())

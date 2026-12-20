@@ -31,12 +31,23 @@ the engine also skips its own window by that name), the native host `app.keel.br
   WebSocket push (`coder/websocket`), HTTPS via `autocert`. Runs on a 1GB VPS; keep it lean.
   `embed/` holds copies of the built UI and catalog (`make sync`).
 - `ui/` — the one UI (Preact + TS + Vite), used by the web dashboard, the desktop app and the
-  Android WebView. Platform differences go through `src/bridge.ts` only. Look: forest-ink
-  surfaces (near-black with a faint green cast, never navy: the ink-blue look plus Tailwind page
-  hues read as generated), warm white text, hairline borders, rounded panels and pills, flat hero
-  cards edged in their colour (no gradient glows), one accent (`--lime`, kept as the variable name;
-  default a soft leaf Lime, earned themes swap it; selected chips are a tint, not a solid fill),
-  muted earthy page hues in the navigation, the validated dataviz palette
+  Android WebView. Platform differences go through `src/bridge.ts` only. Look (2.7, glass):
+  frosted translucent panels over a static ambient light in the page's own hue (`.ambient` in
+  `main.tsx`; `--hue` is a registered `@property` so it cross-fades between pages), near-black
+  with a faint green cast (never navy), warm white text, chunky buttons that press down like keys
+  (a solid edge shadow, `--lime-deep`), a floating glass tab bar with a sliding indicator, one
+  accent (`--lime`, kept as the variable name; earned themes swap it and `screens/accent.ts` also
+  sets `--lime-rgb`/`--lime-deep`; selected chips are a tint, not a solid fill). **Only fixed
+  chrome gets a live `backdrop-filter`** (tab bar, sidebar, sheets, toasts): a blur on every
+  panel re-blurred each one per scroll frame. `:root.lite` (`fx.ts` `isLite`: ≤4 cores or ≤3GB,
+  or Devices → Look and feel) drops the blur and halves Scene particles. No `color-mix()` in new
+  CSS: alphas go through `--x-rgb` triplets, and `vite.config.ts` adds a fallback declaration in
+  front of the old ones for WebViews before Chrome 111; the build targets Chrome 70.
+  **The cast** (`components/Pip.tsx`): Pip, a sprout who reads the coach's mood (`pipFor`) and
+  says one short line (tap: hop + next line), on Today's forest, Focus, Login, the sidebar, More,
+  toasts and big empty states; Gloop, the reel slime, grows with reels over the limit (Today,
+  Limits). Native twin for the block wall: `android/.../ui/PipArt.kt`. Wins call `fx.ts`
+  `celebrate()` (canvas confetti that removes itself + a haptic). The validated dataviz palette
   for categories (`lib.ts` `catInk`, fixed slot per category; System and Other are greys) and soft
   tints for devices. Never use `vh`: the Android WebView measures `100vh` as 0 (the More sheet
   collapsed to its padding); heights come from `--app-h`, set from `innerHeight` in `main.tsx`.
@@ -224,8 +235,10 @@ session clears it (`clearDebt` also closes it). A goal debt can't be ticked done
 deleted (a coach debt neither). With a goal penalty in force, lowering the goal is a loosening.
 
 **Android: Policy is the source of truth for enforcement.** `KeelSync` (owned by
-`BlockApplication`) reports usage every 30s, pushes reel totals within ~400ms, listens on the
-socket, and writes each `Enforce` into `Policy`, which persists it in SharedPreferences and
+`BlockApplication`) reports usage every 30s (every 5 minutes with the screen off, when the socket
+also closes after a minute; screen on reports, refetches and reconnects at once), pushes reel
+totals within ~400ms, listens on the socket, and writes each `Enforce` into `Policy`, which
+persists it in SharedPreferences and
 loads it at process start, so a reboot or OEM kill mid-focus enforces before the network is
 back. `Catalog` maps packages to targets. `KeelBridge` is `window.KeelAndroid` for the WebView UI
 (`MainActivity`, assets served via `WebViewAssetLoader`); it hands the session to `KeelSync`.
@@ -403,6 +416,13 @@ from the hub: Devices → This phone → Remove protection), which calls
 `DeviceAdminHelper.removeAdmin()` in-process. **It refuses only while `Policy.hardLocked()`**
 (strict focus round or lockdown); both end on their own. Daily limits alone never block it.
 
+**The hub's WebView is disposable.** `MainActivity` overrides `onRenderProcessGone` (without it a
+renderer killed for memory takes the whole process, accessibility service included, down with
+it), lets the system kill the renderer first when out of sight (`setRendererPriorityPolicy`), and
+releases the WebView after 10 minutes in the background or on `TRIM_MEMORY_BACKGROUND`;
+`key(webGen)` builds a fresh one on return. A new WebView must `resumeTimers()`:
+`pauseTimers()` is process-wide and outlives the instance it was called on.
+
 **Process keep-alive.** `BlockApplication` starts/stops `BlockGuardService` as `Policy.armed()`
 flips, **debounced 300ms**. Only `BlockApplication` may start or stop it.
 
@@ -531,8 +551,12 @@ restricted settings" item **only appears after the switch has been tried once** 
 switch again. Whether the app is restricted can't be read (system-only API), so
 `likelyRestricted` guesses from `InstallSourceInfo.packageSource` and only picks wording.
 
-**Haptics** all go through `util/Haptics` (vibrator primitives on API 30+, predefined effects
-on 29, one-shots below; never throws; in-app switch under Settings → Feel). Compose's
+**Haptics** in the shared UI: `fx.ts` `installHaptics` buzzes every tappable element (capture
+phase, skipped when a handler played its own haptic in the same event, `data-haptic="off"` opts
+out); kinds are tap/tick/success/reject/celebrate, and the Vibration switch (Devices) also sets
+the native one through `KeelBridge.action("hapticsEnabled")`. Native haptics all go through
+`util/Haptics` (vibrator primitives on API 30+, predefined effects on 29, one-shots below; never
+throws; CELEBRATE is a rising run for wins). Compose's
 `TextHandleMove` was so faint on a Pixel 8 that the app read as not vibrating. `BlockAppTheme`
 installs `ui/Haptic.kt`'s `HapticRipple` as `LocalIndication`, so every default-indication
 `clickable`/`toggleable` buzzes on release with no opt-in. Material3's Button, IconButton,

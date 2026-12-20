@@ -305,11 +305,14 @@ function Particles({ kinds }: { kinds: Particle[] }) {
     let ps: P[] = [];
     const size = () => {
       const r = cv.getBoundingClientRect();
-      const dpr = Math.min(2, devicePixelRatio || 1);
+      // Lite look (fx.ts isLite): half the particles at 1x. A full-DPR canvas of 90 raindrops
+      // was most of a low-end phone's frame budget on Today.
+      const lite = document.documentElement.classList.contains('lite');
+      const dpr = lite ? 1 : Math.min(2, devicePixelRatio || 1);
       w = r.width; h = r.height;
       cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ps = kinds.flatMap((k) => Array.from({ length: Math.round(COUNTS[k] * Math.min(1.4, w / 500)) }, () => spawn(k, w, h, true)));
+      ps = kinds.flatMap((k) => Array.from({ length: Math.round(COUNTS[k] * Math.min(1.4, w / 500) * (lite ? 0.5 : 1)) }, () => spawn(k, w, h, true)));
       bursts = kinds.includes('fireworks') ? Array.from({ length: 3 }, (_, i) => newBurst(-i * 60)) : [];
     };
     // Fireworks: a few bursts, each a ring of sparks that spreads, falls and fades, then goes

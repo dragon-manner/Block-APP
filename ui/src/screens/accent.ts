@@ -25,5 +25,11 @@ export function applyAccent(id = currentAccent()) {
   r.setProperty('--lime', a.main);
   r.setProperty('--lime-ink', a.ink);
   r.setProperty('--lime-wash', a.wash);
+  // The glass look needs the accent at an alpha (tints, the tab indicator) and a darker edge
+  // under the pressable buttons. Plain rgb() channels, not color-mix(): Android WebViews
+  // before Chrome 111 drop any declaration that uses it and lost every tint.
+  const [cr, cg, cb] = [1, 3, 5].map((i) => parseInt(a.main.slice(i, i + 2), 16));
+  r.setProperty('--lime-rgb', `${cr}, ${cg}, ${cb}`);
+  r.setProperty('--lime-deep', `rgb(${Math.round(cr * 0.62)}, ${Math.round(cg * 0.62)}, ${Math.round(cb * 0.62)})`);
   bridge.pref('theme3', a.id);
 }

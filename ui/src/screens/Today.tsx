@@ -2,7 +2,8 @@ import { useEffect, useState } from 'preact/hooks';
 import { act, api, apiCached, serverNow, state } from '../api';
 import { haptic } from '../bridge';
 import { go } from '../nav';
-import { Button, Count, Empty, Icon, Meter, Panel, Ring, useNow } from '../components/ui';
+import { Button, Count, Empty, Icon, Meter, Panel, useNow } from '../components/ui';
+import { Gloop, PipSays, gloopLevel, pipFor } from '../components/Pip';
 import { Tree } from '../components/Tree';
 import { Forest, tierOf } from '../components/Forest';
 import { skyFor, type Weather } from '../components/Scene';
@@ -47,27 +48,40 @@ export function Today() {
   const wx = todaysWeather(e.lockdown.active, left === 0, focusMin, s.rules.dailyFocusGoal);
   const wide = innerWidth >= 760;
   const lw = live.value;
+  // Pip's lines change with the hour, not with every second's tick: keyed on the hour so a
+  // tapped-through line isn't reset under the thumb once a second.
+  const hour = new Date(now).getHours();
+  const pip = pipFor(s, new Date(now));
+  const lines = e.focus ? pip.lines : [...pip.lines, wx.mood];
 
   return (
     <div class="page today">
-      <section class="hero">
+      <header class="today-head">
+        <div>
+          <span class="eyebrow">{new Date(now).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</span>
+          <h1>{festivalOn()?.greeting ?? greeting(hour)}</h1>
+        </div>
+        <div class="stat-strip">
+          <button class={cls('stat-chip', s.wallet.streak >= 3 && 'hot')} onClick={() => go('rewards')} aria-label={`${s.wallet.streak} day streak`}><Icon name="flame" size={17} /><b>{s.wallet.streak}</b><small>day streak</small></button>
+          <button class="stat-chip" onClick={() => go('rewards')} aria-label={`${s.wallet.coins} coins`}><Icon name="coin" size={17} /><b><Count value={s.wallet.coins} /></b><small>coins</small></button>
+          <button class="stat-chip" onClick={() => go('rewards')} aria-label={`${s.wallet.breaks} minutes of free time`}><Icon name="coffee" size={17} /><b><Count value={s.wallet.breaks} /></b><small>min free</small></button>
+          <button class="stat-chip" onClick={() => go('insights')} aria-label={`${dur(s.today.seconds)} of screen time today`}><Icon name="clock" size={17} /><b>{dur(s.today.seconds)}</b><small>today</small></button>
+        </div>
+      </header>
+
+      <section class="stage">
         <Forest
           sessions={mine} seed={weekSeed(wk)} sky={skyFor(new Date(now))} weather={lw ? lw.weather : wx.w} rainbow={wx.rainbow && (!lw || lw.weather === 'clear')}
           ground={lw ? { dryness: lw.dryness, wet: lw.wet, wind: lw.wind, snow: lw.weather === 'snow' } : null}
-          width={wide ? 760 : 420} height={wide ? 250 : 280} onPick={() => go('grove')}
+          width={wide ? 760 : 420} height={wide ? 270 : 320} onPick={() => go('grove')}
           label={`This week's forest: ${grown} trees. ${wx.mood}`}
         />
-        <div class="hero-text">
-          <span class="eyebrow">{new Date(now).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</span>
-          <h1>{festivalOn()?.greeting ?? greeting()}</h1>
-          <p class="hero-mood">{lw ? `${lw.temp}° and ${WEATHER_LABEL[lw.weather].toLowerCase()}${lw.place ? ` in ${lw.place}` : ''}. ` : ''}{wx.mood}</p>
+        <div class="stage-wx">
+          {lw && <span>{lw.temp}° {WEATHER_LABEL[lw.weather].toLowerCase()}{lw.place ? ` in ${lw.place}` : ''}</span>}
+          <span><Icon name="grove" size={13} /> {grown} {grown === 1 ? 'tree' : 'trees'} · {tierOf(grown).name.toLowerCase()}</span>
         </div>
-        <div class="hero-stats">
-          <button onClick={() => go('rewards')}><Icon name="coffee" size={15} /><b><Count value={s.wallet.breaks} /></b> min free</button>
-          <button onClick={() => go('rewards')}><Icon name="coin" size={15} /><b><Count value={s.wallet.coins} /></b></button>
-          <button onClick={() => go('rewards')}><Icon name="flame" size={15} /><b>{s.wallet.streak}</b> day streak</button>
-          <button onClick={() => go('insights')}><Icon name="clock" size={15} /><b>{dur(s.today.seconds)}</b> today</button>
-          <button onClick={() => go('grove')}><Icon name="grove" size={15} /><b>{grown}</b> {tierOf(grown).name.toLowerCase()}</button>
+        <div class="stage-pip">
+          <PipSays key={pip.mood + hour} mood={pip.mood} lines={lines} size={wide ? 104 : 88} />
         </div>
       </section>
 
@@ -139,15 +153,14 @@ function ReelsCard({ total, limit, left, now }: { total: number; limit: number |
   return (
     <Panel title="Reels" tone={left === 0 ? 'ember' : undefined}>
       <div class="reels-card">
-        <Ring value={total} max={limit} size={112} stroke={11} color={left === 0 ? 'var(--bad)' : 'var(--ember)'}>
-          <strong class="figure"><Count value={total} /></strong>
-          <span class="muted small">{limit === null ? 'no limit' : `of ${limit}`}</span>
-        </Ring>
+        <Gloop level={gloopLevel(total, limit)} size={112} />
         <div class="reels-side">
-          {quiet && e.quiet.blockReels ? <p><b>Reel-free hours</b> until {e.quiet.to}.</p>
-            : left === 0 ? <p><b>Limit reached.</b> Closed everywhere until midnight.</p>
-            : left !== null ? <p><b>{left} left</b> today, on every device.</p>
-            : <p>No reel limit. <button class="link" onClick={() => go('limits')}>Set one</button></p>}
+          <span class="reels-count"><Count value={total} /><small>{limit === null ? ' reels' : ` / ${limit}`}</small></span>
+          {limit !== null && limit > 0 && <div class="wide"><Meter value={total} max={limit} color="var(--ember)" /></div>}
+          {quiet && e.quiet.blockReels ? <p class="small"><b>Reel-free hours</b> until {e.quiet.to}. Gloop is on a diet.</p>
+            : left === 0 ? <p class="small"><b>Gloop's full.</b> Reels are closed everywhere until midnight.</p>
+            : left !== null ? <p class="small"><b>{left} left</b> today, on every device.</p>
+            : <p class="small">No limit, so Gloop eats freely. <button class="link" onClick={() => go('limits')}>Set one</button></p>}
           {e.reels.penalty > 0 && <span class="small bad">−{e.reels.penalty} from penalties</span>}
           {reels5 && limit !== null && (
             <Button small kind="ghost" icon="coin" disabled={!!reels5.disabled || s.wallet.coins < reels5.price} onClick={() => act(() => api('POST', '/shop', { item: 'reels5' }), '+5 reels today')}>

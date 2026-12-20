@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { act, api, say, state } from '../api';
 import { haptic } from '../bridge';
+import { celebrate, originOf } from '../fx';
 import { go } from '../nav';
 import { Button, Chips, Empty, Field, Icon, PageHead, Panel, Ring, Sheet, Stepper, useNow } from '../components/ui';
 import { clock, cls, plural, when } from '../lib';
@@ -36,8 +37,9 @@ export function TaskRow({ t, compact }: { t: Task; compact?: boolean }) {
   const debt = t.penalized && !t.debtCleared && t.status === 'open';
   const goal = t.kind === 'goal' || t.kind === 'coach';
   const [burst, setBurst] = useState(0);
-  const toggle = async () => {
-    haptic(t.status === 'open' ? 'success' : 'tap');
+  const toggle = async (ev?: Event) => {
+    if (t.status === 'open') celebrate(originOf(ev));
+    else haptic('tap');
     if (t.status === 'open') {
       setBurst(Date.now());
       setTimeout(() => setBurst(0), 900);
@@ -132,7 +134,7 @@ export function Tasks() {
         </div>
       </section>
       {open.length === 0 && done.length === 0 && (
-        <Panel><Empty icon="tasks" title="No tasks yet">Give each task a deadline. On time pays 20 coins plus 5 per pomodoro.</Empty></Panel>
+        <Panel><Empty pip="happy" title="No tasks yet">Give each task a deadline. On time pays 20 coins plus 5 per pomodoro.</Empty></Panel>
       )}
       <CalendarPanel tasks={s.tasks} onAdd={(kind, due) => setAdding({ kind, due })} onEdit={setEditing} />
       {exams.length > 0 && <ExamsPanel exams={exams} onEdit={setEditing} />}

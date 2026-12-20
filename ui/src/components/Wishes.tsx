@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { act, api, say, state } from '../api';
 import { haptic } from '../bridge';
+import { celebrate } from '../fx';
 import { ago, cls, plural } from '../lib';
 import type { Wish } from '../types';
 import { Button, Count, Field, Icon, Panel, Sheet, Stepper } from './ui';
@@ -212,7 +213,7 @@ export function WishList({ onAdd, onEdit }: { onAdd: () => void; onEdit: (w: Wis
   const [won, setWon] = useState<Wish | null>(null);
   const claim = async (w: Wish) => {
     if (await act(() => api('POST', `/wishes/${w.id}/claim`))) {
-      haptic('success');
+      celebrate({ big: true });
       setWon(w);
     }
   };
@@ -262,7 +263,7 @@ export function ChestCard() {
   const openIt = async () => {
     const r = await act(() => api('POST', '/chest'));
     if (r) {
-      haptic('success');
+      celebrate();
       setGot(r);
       say(`${r.rare ? 'A rare chest! ' : ''}+${r.coins} coins, +${rupees(r.jar)} in the jar${r.breaks ? `, +${r.breaks} min free` : ''}`, 'good');
     }
