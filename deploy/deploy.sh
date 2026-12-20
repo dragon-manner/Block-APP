@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Builds keel-server for the VPS and installs it as a systemd service.
-#   ./deploy/deploy.sh            # root@89.124.4.220 (the DataPasa VPS)
+#   ./deploy/deploy.sh            # root@187.54.0.116 (the DataPasa VPS)
 #   HOST=user@1.2.3.4 ./deploy/deploy.sh
 set -euo pipefail
-HOST="${HOST:-root@89.124.4.220}"
+HOST="${HOST:-root@187.54.0.116}"
 cd "$(dirname "$0")/.."
 make server-linux
 scp dist/keel-server-linux-amd64 deploy/keel-server.service "$HOST:/tmp/"
@@ -17,4 +17,4 @@ ssh "$HOST" 'set -e
   sudo systemctl enable --now keel-server
   sudo systemctl restart keel-server
   sleep 2; systemctl --no-pager --lines 5 status keel-server'
-echo "Deployed. Health: https://89-124-4-220.sslip.io/api/health"
+echo "Deployed. Health: https://187-54-0-116.sslip.io/api/health"

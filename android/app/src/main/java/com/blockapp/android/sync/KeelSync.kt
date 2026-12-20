@@ -84,7 +84,11 @@ class KeelSync(private val app: BlockApplication, private val repository: BlockR
     fun session(): Session? {
         val p = prefs()
         val token = p.getString("token", null) ?: return null
-        return Session(p.getString("server", "")!!, token, p.getLong("deviceId", 0L), p.getString("email", null))
+        val server = p.getString("server", "")!!
+        // A retired server's address belongs to someone else now: never send it a token or
+        // usage. The stored Policy keeps enforcing until the user signs in again (ui api.ts).
+        if (server.trimEnd('/') in RETIRED_SERVERS) return null
+        return Session(server, token, p.getLong("deviceId", 0L), p.getString("email", null))
     }
 
     fun sessionJson(): String {
@@ -370,6 +374,9 @@ class KeelSync(private val app: BlockApplication, private val repository: BlockR
 
     private companion object {
         const val TAG = "KeelSync"
+
+        /** Servers that are gone; same list as RETIRED_SERVERS in ui/src/api.ts. */
+        val RETIRED_SERVERS = setOf("https://89-124-4-220.sslip.io")
         /** Each report also returns fresh enforcement; the socket makes the usual case ~1s. */
         const val REPORT_MS = 30_000L
 

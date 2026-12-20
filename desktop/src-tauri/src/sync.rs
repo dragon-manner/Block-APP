@@ -20,6 +20,9 @@ pub struct Sync {
     pub changed: Notify,
 }
 
+/// Servers that are gone (the first VPS, 89.124.4.220, was given up and its IP reassigned).
+const RETIRED_SERVERS: &[&str] = &["https://89-124-4-220.sslip.io"];
+
 impl Sync {
     pub fn new(engine: Arc<Mutex<Engine>>) -> Arc<Sync> {
         let http = reqwest::Client::builder().timeout(Duration::from_secs(15)).user_agent("keel-desktop").build().expect("http client");
@@ -27,7 +30,9 @@ impl Sync {
     }
 
     fn session(&self) -> Option<Session> {
-        self.engine.lock().unwrap().session.clone()
+        // A retired server's address belongs to someone else now: never send it a token or
+        // usage (same list as RETIRED_SERVERS in ui/src/api.ts).
+        self.engine.lock().unwrap().session.clone().filter(|s| !RETIRED_SERVERS.contains(&s.server.trim_end_matches('/')))
     }
 
     async fn call(&self, s: &Session, method: reqwest::Method, path: &str, body: Option<serde_json::Value>) -> Result<serde_json::Value, String> {

@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { authCall, DEFAULT_SERVER } from '../api';
+import { authCall, DEFAULT_SERVER, retiredServer } from '../api';
 import { bridge } from '../bridge';
 import { Button, Field } from '../components/ui';
 import { PipSays } from '../components/Pip';
@@ -8,7 +8,8 @@ export function Login() {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
-  const [server, setServer] = useState(bridge.pref('lastServer') || DEFAULT_SERVER);
+  const last = bridge.pref('lastServer');
+  const [server, setServer] = useState(last && !retiredServer(last) ? last : DEFAULT_SERVER);
   const [showServer, setShowServer] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');

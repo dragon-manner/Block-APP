@@ -7,7 +7,17 @@ export const DEFAULT_SERVER: string =
   (import.meta.env.VITE_KEEL_SERVER as string | undefined) ||
   (bridge.kind === 'web' && location.protocol.startsWith('http') && !location.port.startsWith('51')
     ? location.origin
-    : 'https://89-124-4-220.sslip.io');
+    : 'https://187-54-0-116.sslip.io');
+
+/**
+ * Servers that are gone. The first DataPasa VPS (89.124.4.220) was given up and its IP now
+ * answers for someone else, so its sslip.io name is no longer ours: a device still pointing at it
+ * would send its token and usage there. A session on one is dropped at boot (its account lived
+ * in that box's database), so the device lands on sign-in with [DEFAULT_SERVER] filled in.
+ * KeelSync.kt and sync.rs refuse the same list natively, so nothing is sent before the UI opens.
+ */
+export const RETIRED_SERVERS = ['https://89-124-4-220.sslip.io'];
+export const retiredServer = (u?: string | null) => !!u && RETIRED_SERVERS.includes(u.trim().replace(/\/$/, ''));
 
 export const session = signal<Session | null>(null);
 export const state = signal<State | null>(null);
@@ -154,7 +164,8 @@ export function connect() {
 }
 
 export async function boot() {
-  session.value = await bridge.getSession();
+  const saved = await bridge.getSession();
+  session.value = saved && !retiredServer(saved.server) ? saved : null;
   if (session.value) {
     // Draw at once from the last state this device saw, then catch up. Waiting for the network
     // before showing anything was most of the time the app took to open.
