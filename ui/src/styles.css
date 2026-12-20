@@ -1119,3 +1119,9 @@ main { min-width: 0; padding: calc(30px + var(--safe-t)) 36px 64px; }
 @media (min-width: 761px) { .living-pip { left: 18px; bottom: 10px; } .living-pip .pip { width: 112px; height: 112px; } }
 /* Tablets centre the tab bar with translateX(-50%); a translateY entry would slide it sideways. */
 @media (min-width: 641px) and (max-width: 880px) { .tabbar { animation-name: fade; } }
+/* Forgot password (Login.tsx): the command that reads the reset code off the server's log. */
+.login-title { font-size: 38px; }
+.forgot-link { align-self: flex-end; margin-top: -4px; }
+.login-links { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; }
+.cmd-row { display: flex; align-items: flex-start; gap: 8px; padding: 10px 8px 10px 12px; border-radius: 16px; background: rgba(0, 0, 0, .35); border: 1px solid var(--line-2); }
+.cmd { flex: 1; min-width: 0; font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.5; color: var(--lime); word-break: break-all; user-select: all; -webkit-user-select: all; padding-top: 7px; }

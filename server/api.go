@@ -27,6 +27,9 @@ type Server struct {
 	// mu serialises everything that reads-then-writes the economy (shop, focus, tasks, ticker)
 	// so two devices tapping "buy" at once can't both spend the same coins.
 	mu sync.Mutex
+	// One-time password reset codes by email (password.go). Memory only, on purpose.
+	resetMu sync.Mutex
+	resets  map[string]*resetCode
 }
 
 type authed struct {
@@ -107,6 +110,7 @@ func (s *Server) auth(h handler) http.HandlerFunc {
 func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/register", s.register)
 	mux.HandleFunc("POST /api/login", s.login)
+	s.passwordRoutes(mux)
 	mux.HandleFunc("GET /api/catalog", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(catalogRaw)

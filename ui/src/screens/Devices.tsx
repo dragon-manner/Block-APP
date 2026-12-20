@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { act, api, session, signOut, state } from '../api';
 import { bridge, haptic, hapticsOn, motionReduced, setHaptics } from '../bridge';
 import { applyLook, isLite } from '../fx';
-import { Button, Icon, PageHead, Panel, Seg, Sheet, Toggle } from '../components/ui';
+import { Button, Field, Icon, PageHead, Panel, Seg, Sheet, Toggle } from '../components/ui';
 import { ago, cls, deviceColor } from '../lib';
 import type { Device } from '../types';
 
@@ -89,6 +89,8 @@ export function Devices() {
   const [look, setLook] = useState(bridge.pref('look') || 'auto');
   const [buzz, setBuzz] = useState(hapticsOn());
   const [name, setName] = useState('');
+  const [pwOpen, setPwOpen] = useState(false);
+  const [newPw, setNewPw] = useState('');
   return (
     <div class="page">
       <PageHead title="Devices" sub="Everything signed in to this account. Each one reports usage and enforces the same limits." />
@@ -127,9 +129,24 @@ export function Devices() {
             Use {Intl.DateTimeFormat().resolvedOptions().timeZone}
           </Button>
         )}
-        <Button kind="quiet" icon="logout" class="mt" onClick={() => signOut()}>Sign out of this device</Button>
+        <div class="row gap wrap mt">
+          <Button small kind="ghost" icon="lock" onClick={() => { setNewPw(''); setPwOpen(true); }}>Change password</Button>
+          <Button kind="quiet" icon="logout" onClick={() => signOut()}>Sign out of this device</Button>
+        </div>
         {s.enforce.armed && bridge.kind !== 'web' && <p class="muted small mt-s">Signing out stops this device from enforcing. Your limits stay on every other device.</p>}
       </Panel>
+      <Sheet open={pwOpen} onClose={() => setPwOpen(false)} title="Change password">
+        <form class="stack" onSubmit={async (e) => {
+          e.preventDefault();
+          if (await act(() => api('PUT', '/password', { password: newPw }), 'Password changed. Your devices stay signed in.')) setPwOpen(false);
+        }}>
+          <p class="muted small">This device is signed in, so the old password isn't needed. Use the new one next time you sign in anywhere.</p>
+          <Field label="New password" hint="At least 8 characters.">
+            <input type="password" autocomplete="new-password" required minLength={8} value={newPw} onInput={(e) => setNewPw((e.target as HTMLInputElement).value)} />
+          </Field>
+          <Button type="submit" disabled={newPw.length < 8}>Save new password</Button>
+        </form>
+      </Sheet>
       <Sheet open={!!edit} onClose={() => setEdit(null)} title="Device">
         {edit && (
           <div class="stack">

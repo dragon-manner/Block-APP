@@ -64,6 +64,21 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   return data as T;
 }
 
+/** A call made before anyone is signed in (the forgot-password steps), to the server the
+ *  sign-in screen shows. Errors come back as the server's own sentence. */
+export async function publicCall<T = any>(server: string, path: string, body: unknown): Promise<T> {
+  const base = server.trim().replace(/\/$/, '');
+  let res: Response;
+  try {
+    res = await fetch(base + '/api' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  } catch {
+    throw new Error(`Can't reach ${base}. Check the address and your connection.`);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+  return data as T;
+}
+
 export async function authCall(server: string, kind: 'login' | 'register', email: string, password: string) {
   const base = server.trim().replace(/\/$/, '');
   let res: Response;

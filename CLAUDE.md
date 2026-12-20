@@ -149,6 +149,14 @@ distracting category are all loosenings. `PUT /api/rules` decodes onto a deep co
 trip) of the current or pending rules, so partial updates don't zero fields; a shallow copy shared
 `reelLimit`'s pointer with the live rules and let a raised limit through mid-lockdown.
 
+**Forgotten passwords** (`server/password.go`): the server sends no mail, so Login's "Forgot
+password?" asks for a one-time code that the server only writes to its own log
+(`journalctl -u keel-server`); reading it takes root on the VPS, which is the owner. Codes live
+in memory (15 minutes, one use, 5 wrong tries, one per minute), the answer never says whether an
+email has an account, and a reset keeps every device signed in. A signed-in device can also
+`PUT /api/password` without the old one (Devices → Account), since its token already has full
+access.
+
 **Consequences and rewards** live in `server/enforce.go` and `api.go`, serialised by
 `Server.mu`. Overdue tasks are penalised once (`penalized`), and with `penalties.lockdown` the
 distracting categories are blocked everywhere until the task is done or a ≥25-min focus session

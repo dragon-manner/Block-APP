@@ -54,6 +54,7 @@ const paths: Record<string, string> = {
   jar: 'M8 2.5h8v3.5H8zM7 6h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM9 14h6M12 11v6',
   chest: 'M3 11h18v9H3zM3 11a5 5 0 0 1 5-5h8a5 5 0 0 1 5 5M10.5 11v3.5h3V11M3 14h7.5M13.5 14H21',
   up: 'M12 19V5M6 11l6-6 6 6',
+  copy: 'M9 9h11v12H9zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
   down: 'M12 5v14M6 13l6 6 6-6',
 };
 
