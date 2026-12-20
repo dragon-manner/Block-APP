@@ -61,7 +61,22 @@ export async function runCoachAction() {
 const DAY_FROM = 8, DAY_TO = 22;
 const along = (h: number) => Math.min(100, Math.max(0, ((h - DAY_FROM) / (DAY_TO - DAY_FROM)) * 100));
 
-function DayPath({ c }: { c: Coach }) {
+/** The three checkpoints as small pills, not a timeline across the card: the path took a third
+ *  of Today's height to say three things. */
+function Checkpoints({ c }: { c: Coach }) {
+  return (
+    <div class="cp-row" aria-label="Today's checkpoints">
+      {c.checkpoints.map((cp) => (
+        <span key={cp.at} class={`cp ${cp.status}`} title={`${cp.have} of ${cp.need} focused minutes by ${hourWord(cp.at)}`}>
+          <i>{cp.status === 'met' ? '✓' : cp.status === 'missed' ? '–' : ''}</i>
+          {hourWord(cp.at)} <small>{cp.need}m</small>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export function DayPath({ c }: { c: Coach }) {
   const d = new Date();
   const now = along(d.getHours() + d.getMinutes() / 60);
   return (
@@ -87,7 +102,7 @@ export function NextStep() {
   const line = coachLine(c);
   return (
     <section class="panel next" style={{ '--mood': m.color } as any}>
-      <Ring value={c.focus} max={Math.max(1, c.goal)} size={innerWidth < 640 ? 92 : 118} stroke={innerWidth < 640 ? 9 : 11} color={m.color}>
+      <Ring value={c.focus} max={Math.max(1, c.goal)} size={innerWidth < 640 ? 84 : 104} stroke={innerWidth < 640 ? 9 : 10} color={m.color}>
         <b>{c.focus}</b>
         <span>of {c.goal} min</span>
       </Ring>
@@ -110,7 +125,7 @@ export function NextStep() {
           <Button kind="ghost" onClick={() => go('focus')}>{c.mood === 'focusing' ? 'Open' : innerWidth < 640 ? 'More' : 'Other lengths'}</Button>
         </div>
       </div>
-      <DayPath c={c} />
+      <Checkpoints c={c} />
     </section>
   );
 }
@@ -126,7 +141,7 @@ export function WarningStrip() {
     <div class={`warn-strip ${last ? 'last' : ''}`} role="status">
       <span class="warn-pips" aria-hidden="true"><i class="on" /><i class={last ? 'on' : ''} /></span>
       <span class="grow">
-        <b>{n.at ? (last ? 'Last warning' : 'Warning 1 of 2') : n.title}</b>{' '}
+        <b>{n.at ? (last ? 'Last reminder' : 'Reminder 1 of 2') : n.title}</b>{' '}
         <span>{n.body}</span>
       </span>
       {n.at > 0 && <span class="warn-at"><Icon name="lock" size={13} /> {new Date(n.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>}

@@ -34,7 +34,9 @@ const NAMES: Record<string, string> = {
   birch: 'Silver birch', neem: 'Neem', bamboo: 'Moso bamboo', cypress: 'Italian cypress', spruce: 'Norway spruce',
   peepal: 'Peepal', sakura: 'Japanese cherry', gulmohar: 'Gulmohar', ginkgo: 'Ginkgo', baobab: 'Baobab',
   redwood: 'Coast redwood', worldtree: 'Banyan', cactus: 'Saguaro cactus', palm: 'Coconut palm', mangrove: 'Mangrove',
-  olive: 'Olive', jacaranda: 'Jacaranda', bonsai: 'Juniper bonsai',
+  olive: 'Olive', jacaranda: 'Jacaranda', bonsai: 'Juniper bonsai', apple: 'Apple', aspen: 'Quaking aspen',
+  acacia: 'Umbrella acacia', momiji: 'Japanese maple', wisteria: 'Wisteria', eucalyptus: 'Rainbow eucalyptus',
+  dragonblood: 'Dragon blood tree', lemon: 'Lemon',
 };
 const LEGACY = ['oak', 'pine', 'blossom', 'maple', 'willow'];
 
@@ -198,6 +200,113 @@ const DRAW: Record<string, { pal: string[]; draw: (c: Ctx) => Drawn }> = {
     draw: (c) => {
       const b = branches(c, { len: 20 * c.s, w: 4.4 * c.s, depth: 4, spread: 40, shrink: 0.72 });
       return { wood: sticks(b.segs, '#6A5A4C'), crown: clusters(c, b.tips, 9, { flat: 0.62 }), cy: avgY(b.tips) };
+    },
+  },
+  // ---- 2.8 additions. Each has one thing you can name from across the room: fruit, a white
+  // trunk, a flat top, red lace, hanging flowers, a striped trunk, a dome.
+  apple: {
+    pal: ['#86C95A', '#4F8F36', '#E5483B'],
+    draw: (c) => {
+      const b = branches(c, { len: 20 * c.s, w: 5 * c.s, depth: 4, spread: 30 });
+      const crown = clusters(c, b.tips, 10, { flat: 0.85 });
+      b.tips.forEach((t, i) => i % 2 === 0 && crown.push(<circle key={'ap' + i} cx={t.x + (c.r() - 0.5) * 8} cy={t.y + 2 + c.r() * 5} r={1.9 * c.s} fill={c.pal[2]} />));
+      return { wood: sticks(b.segs, '#6E5440'), crown, cy: avgY(b.tips) };
+    },
+  },
+  lemon: {
+    pal: ['#5FAE45', '#3A7F30', '#F7D74A'],
+    draw: (c) => {
+      const b = branches(c, { len: 18 * c.s, w: 4.8 * c.s, depth: 4, spread: 34 });
+      const crown = clusters(c, b.tips, 10.5, { flat: 0.92 });
+      b.tips.forEach((t, i) => i % 2 === 1 && crown.push(<ellipse key={'lm' + i} cx={t.x + (c.r() - 0.5) * 9} cy={t.y + 3 + c.r() * 4} rx={1.7 * c.s} ry={2.2 * c.s} fill={c.pal[2]} />));
+      return { wood: sticks(b.segs, '#6B5A45'), crown, cy: avgY(b.tips) };
+    },
+  },
+  aspen: {
+    pal: ['#F5D24B', '#D9A825', '#FFE88A'],
+    draw: (c) => {
+      // Birch's white trunk with golden coin leaves: an aspen stand in its autumn.
+      const b = branches(c, { len: 30 * c.s, w: 3.6 * c.s, depth: 3, spread: 20, n: 2, shrink: 0.68 });
+      const wood = sticks(b.segs.slice(1), '#9A978C');
+      const t = b.segs[0];
+      wood.unshift(<line key="trunk" x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="#F1EFE6" stroke-width={t.w} stroke-linecap="round" />);
+      for (let i = 1; i < 5; i++) {
+        const k = i / 5;
+        wood.push(<ellipse key={'ey' + i} cx={t.x1 + (t.x2 - t.x1) * k} cy={t.y1 + (t.y2 - t.y1) * k} rx={t.w * 0.28} ry={0.7} fill="#3A3833" />);
+      }
+      const crown = clusters(c, b.tips, 6);
+      b.tips.forEach((t2, i) => crown.push(<circle key={'co' + i} cx={t2.x + (c.r() - 0.5) * 12} cy={t2.y + (c.r() - 0.5) * 10} r={1.5 * c.s} fill={c.pal[2]} />));
+      return { wood, crown, cy: avgY(b.tips) };
+    },
+  },
+  acacia: {
+    pal: ['#8DBA4E', '#5E8A35', '#B5D67A'],
+    draw: (c) => {
+      // The savanna umbrella: a tall bare fork and a crown flat as a table.
+      const s = c.s;
+      const b = branches(c, { len: 28 * s, w: 4.2 * s, depth: 2, spread: 30, n: 2, shrink: 0.82 });
+      const top = Math.min(...b.tips.map((t) => t.y));
+      const crown: JSX.Element[] = [];
+      for (let i = 0; i < 9; i++) crown.push(<ellipse key={'u' + i} cx={50 + (i - 4) * 6.6 * s} cy={top + 1 + Math.abs(i - 4) * 0.9} rx={8 * s} ry={4 * s} fill={c.pal[1]} />);
+      for (let i = 0; i < 7; i++) crown.push(<ellipse key={'v' + i} cx={48 + (i - 3) * 6.6 * s} cy={top - 2.5 + Math.abs(i - 3) * 0.8} rx={6 * s} ry={2.8 * s} fill={c.pal[0]} />);
+      return { wood: sticks(b.segs, '#7A6249'), crown, cy: top };
+    },
+  },
+  momiji: {
+    pal: ['#E8553F', '#B5322A', '#F59A6A'],
+    draw: (c) => {
+      const b = branches(c, { len: 19 * c.s, w: 4 * c.s, depth: 4, spread: 38, shrink: 0.74 });
+      const crown = clusters(c, b.tips, 7, { flat: 0.7 });
+      b.tips.forEach((t, i) => i % 3 === 0 && crown.push(<circle key={'mo' + i} cx={t.x + (c.r() - 0.5) * 10} cy={t.y - 2} r={1.4 * c.s} fill={c.pal[2]} />));
+      return { wood: sticks(b.segs, '#4E3B33'), crown, cy: avgY(b.tips) };
+    },
+  },
+  wisteria: {
+    pal: ['#B79CF0', '#8A6AD8', '#E0D2FF'],
+    draw: (c) => {
+      const s = c.s;
+      const b = branches(c, { len: 22 * s, w: 4.4 * s, depth: 3, spread: 40, shrink: 0.74 });
+      const crown = clusters(c, b.tips, 6, { pal: ['#8CC468', '#5E9442'], flat: 0.7 });
+      // Flowers hang in tapering strings below the leaves.
+      b.tips.forEach((t, i) => {
+        for (let k = 0; k < 2; k++) {
+          const dx = (k ? 3.5 : -3) * s;
+          for (let j = 0; j < 5; j++) crown.push(<circle key={`w${i}${k}${j}`} cx={t.x + dx + (j % 2 ? 0.6 : -0.6)} cy={t.y + 4 + j * 3 * s} r={(2.3 - j * 0.36) * s} fill={c.pal[(i + j) % 3]} />);
+        }
+      });
+      return { wood: sticks(b.segs, '#6A5A4C'), crown, cy: avgY(b.tips) };
+    },
+  },
+  eucalyptus: {
+    pal: ['#7FB55A', '#4E8A3C', '#A6D47E'],
+    draw: (c) => {
+      // Rainbow eucalyptus: the bark peels in green, orange, purple and blue stripes.
+      const b = branches(c, { len: 30 * c.s, w: 5 * c.s, depth: 3, spread: 26, n: 2 });
+      const t = b.segs[0];
+      const wood = sticks(b.segs.slice(1), '#8B6F5A');
+      ['#6FAE6A', '#E8954A', '#9C6BC2', '#4E8FB8'].forEach((col, j) => {
+        const off = (j - 1.5) * (t.w / 4);
+        wood.unshift(<line key={'e' + j} x1={t.x1 + off} y1={t.y1} x2={t.x2 + off * 0.7} y2={t.y2} stroke={col} stroke-width={t.w / 4 + 0.35} stroke-linecap="round" />);
+      });
+      return { wood, crown: clusters(c, b.tips, 7.5, { flat: 0.8 }), cy: avgY(b.tips) };
+    },
+  },
+  dragonblood: {
+    pal: ['#4F8A3A', '#2F6328', '#6DAA4E'],
+    draw: (c) => {
+      // Many upright branches under one dense, flat-bottomed dome.
+      const s = c.s;
+      const b = branches(c, { len: 18 * s, w: 6 * s, depth: 3, spread: 22, n: 3, shrink: 0.8 });
+      const xs = b.tips.map((t) => t.x);
+      const top = Math.min(...b.tips.map((t) => t.y));
+      const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+      const rx = (Math.max(...xs) - Math.min(...xs)) / 2 + 7 * s;
+      const crown = [
+        <ellipse key="d1" cx={cx} cy={top + 1} rx={rx} ry={10 * s} fill={c.pal[1]} />,
+        <ellipse key="d2" cx={cx - 2} cy={top - 2} rx={rx * 0.82} ry={7 * s} fill={c.pal[0]} />,
+        <ellipse key="d3" cx={cx - 6} cy={top - 4.5} rx={rx * 0.38} ry={3.4 * s} fill={c.pal[2]} opacity=".75" />,
+      ];
+      return { wood: sticks(b.segs, '#8A7A66'), crown, cy: top };
     },
   },
   willow: {

@@ -1,11 +1,10 @@
-import { Fragment, createContext } from 'preact';
-import { bridge, haptic } from '../bridge';
-import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { createContext } from 'preact';
+import { useContext, useEffect, useMemo, useState } from 'preact/hooks';
 import { api, apiCached, catalog, deviceNames, state } from '../api';
 import { go } from '../nav';
 import { Bars, Button, Count, Empty, Icon, Legend, PageHead, Panel, Seg, Sheet, Split } from '../components/ui';
-import { Flow, Stat, Treemap, Trend, Wheel, through, type ColSeg, type FlowNode, type FlowPath, type WheelGroup } from '../components/charts';
-import { GroveScene, weekOf } from './Grove';
+import { Stat, Trend, type ColSeg } from '../components/charts';
+import { weekOf } from './Grove';
 import { tierOf } from '../components/Forest';
 import { Tree } from '../components/Tree';
 import { BUCKETS, addDays, bucketOf, catInk, categoryName, cls, dateLabel, deviceFill, deviceInk, dur, plural, swatch, swatchText, targetInfo, type Bucket } from '../lib';
@@ -18,17 +17,13 @@ export function Insights() {
   const [date, setDate] = useState(state.value!.enforce.date);
   return (
     <div class="page">
-      <PageHead title="Insights" sub="Every device in one picture: where the time goes, how it connects, and how it compares." right={<Seg options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} value={range} onChange={setRange} />} />
+      <PageHead title="Insights" sub="Where your time goes, on every device, and how it's trending." right={<Seg options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} value={range} onChange={setRange} />} />
       {range === 'day' ? <DayView date={date} setDate={setDate} /> : <PeriodView key={range} days={range === 'week' ? 7 : 30} onPickDay={(d) => { setDate(d); setRange('day'); }} />}
     </div>
   );
 }
 
 // ---- Shaping the data ----------------------------------------------------------------------------
-
-function nameOf(target: string, name: string | undefined, _all?: UsageRow[]) {
-  return targetInfo(target, name).name;
-}
 
 /** One row per thing: an old raw id ("android:com.spotify.music") and the catalog target it
  *  now matches ("music") are the same app, and listing both read as "Spotify, Spotify". The
@@ -95,94 +90,6 @@ function appCats(apps: UsageRow[]) {
     m[c] = (m[c] ?? 0) + a.seconds;
   }
   return m;
-}
-
-const catOrder = () => catalog.value.categories.map((c) => c.id);
-
-function wheelGroups(apps: UsageRow[]): WheelGroup[] {
-  const by = new Map<string, WheelGroup>();
-  for (const a of apps) {
-    const t = targetInfo(a.target, a.name);
-    const g = by.get(t.category) ?? { id: t.category, label: categoryName(t.category), value: 0, ink: catInk(t.category), items: [] };
-    g.value += a.seconds;
-    // Same name, same category (an old raw id and its catalog target): one row, not two.
-    const label = nameOf(a.target, a.name, apps);
-    const twin = g.items.find((x) => x.label === label);
-    if (twin) twin.value += a.seconds;
-    else g.items.push({ id: a.target, label, value: a.seconds });
-    by.set(t.category, g);
-  }
-  return [...by.values()]
-    .filter((g) => g.value > 0)
-    .sort((a, b) => b.value - a.value)
-    .map((g) => {
-      const items = g.items.sort((a, b) => b.value - a.value);
-      if (items.length <= 8) return { ...g, items };
-      const rest = items.slice(7).reduce((s, x) => s + x.value, 0);
-      return { ...g, items: [...items.slice(0, 7), { id: g.id + ':rest', label: `${items.length - 7} more`, value: rest }] };
-    });
-}
-
-function treemapItems(apps: UsageRow[]) {
-  return [...apps].sort((a, b) => b.seconds - a.seconds).slice(0, 20).map((a) => {
-    const t = targetInfo(a.target, a.name);
-    return { id: a.target, label: nameOf(a.target, a.name, apps), sub: categoryName(t.category), value: a.seconds, ink: catInk(t.category) };
-  });
-}
-
-/** Paths for the Sankey: one per app per device (per part of the day, when there are hours).
- *  The top apps get their own node; the rest fold into one node per category, named for what's
- *  in it, so nothing lands in an anonymous "everything else". */
-function flowModel(apps: UsageRow[], hours: Record<string, number[]>, withTime: boolean, topN: number) {
-  const sorted = [...apps].filter((a) => a.seconds > 0).sort((a, b) => b.seconds - a.seconds);
-  const top = new Set(sorted.slice(0, topN).map((a) => a.target));
-  const share: Record<string, number[]> = {};
-  for (const [d, hrs] of Object.entries(hours)) {
-    const tot = hrs.reduce((s, v) => s + (v || 0), 0);
-    if (tot > 0) share[d] = PARTS.map((p) => hrs.slice(p.from, p.to).reduce((s, v) => s + (v || 0), 0) / tot);
-  }
-  const paths: FlowPath[] = [];
-  const restCount: Record<string, string[]> = {};
-  const devs = new Map<string, number>(), cats = new Map<string, number>(), appVal = new Map<string, number>(), parts = new Set<string>();
-  for (const a of sorted) {
-    const t = targetInfo(a.target, a.name);
-    const node = top.has(a.target) ? 'a:' + a.target : 'r:' + t.category;
-    if (!top.has(a.target)) (restCount[t.category] ??= []).push(a.target);
-    cats.set(t.category, (cats.get(t.category) ?? 0) + a.seconds);
-    appVal.set(node, (appVal.get(node) ?? 0) + a.seconds);
-    for (const [d, v] of Object.entries(a.byDevice)) {
-      if (v <= 0) continue;
-      devs.set(d, (devs.get(d) ?? 0) + v);
-      const sh = withTime ? share[d] : undefined;
-      if (sh) {
-        PARTS.forEach((p, i) => {
-          if (sh[i] > 0.001) {
-            paths.push({ keys: ['t:' + p.id, 'd:' + d, 'c:' + t.category, node], value: v * sh[i] });
-            parts.add(p.id);
-          }
-        });
-      } else paths.push({ keys: ['d:' + d, 'c:' + t.category, node], value: v });
-    }
-  }
-  const order = catOrder();
-  const catList = [...cats.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]);
-  const appNodes: FlowNode[] = [...appVal.keys()]
-    .sort((a, b) => {
-      const ca = a.startsWith('r:') ? a.slice(2) : targetInfo(a.slice(2)).category;
-      const cb = b.startsWith('r:') ? b.slice(2) : targetInfo(b.slice(2)).category;
-      return catList.indexOf(ca) - catList.indexOf(cb) || (a.startsWith('r:') ? 1 : 0) - (b.startsWith('r:') ? 1 : 0) || appVal.get(b)! - appVal.get(a)!;
-    })
-    .map((id) => id.startsWith('r:')
-      ? { id, label: `+${restCount[id.slice(2)].length} ${categoryName(id.slice(2)).split(' ')[0].toLowerCase()}`, ink: catInk(id.slice(2)) }
-      : { id, label: nameOf(id.slice(2), apps.find((x) => x.target === id.slice(2))?.name, apps), ink: catInk(targetInfo(id.slice(2)).category) });
-  void order;
-  const columns: FlowNode[][] = [
-    [...devs.entries()].sort((a, b) => b[1] - a[1]).map(([d]) => ({ id: 'd:' + d, label: deviceNames.value[d] ?? 'Removed device', ink: deviceInk(d) })),
-    catList.map((c) => ({ id: 'c:' + c, label: categoryName(c), ink: catInk(c) })),
-    appNodes,
-  ];
-  if (withTime && parts.size) columns.unshift(PARTS.filter((p) => parts.has(p.id)).map((p) => ({ id: 't:' + p.id, label: p.label, ink: { color: p.color, hatch: false, slot: 0, text: '#000' } })));
-  return { columns, paths, restCount };
 }
 
 type Note = { big: string; text: string; tone?: 'good' | 'bad' | 'muted' };
@@ -274,202 +181,6 @@ function Balance({ cats, total }: { cats: Record<string, number>; total: number 
         ))}
       </div>
     </div>
-  );
-}
-
-function MiniRows({ rows, total, format = dur }: { rows: { id: string; label: string; value: number; color: string }[]; total: number; format?: (v: number) => string }) {
-  return (
-    <div class="mini-rows">
-      {rows.map((r) => (
-        <div class="mini-row" key={r.id}>
-          <i style={{ background: r.color }} />
-          <span>{r.label}</span>
-          <b>{format(r.value)} <span class="muted small">{pct(r.value, total)}%</span></b>
-          <div class="bar"><div style={{ width: `${pct(r.value, total)}%`, background: r.color }} /></div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** Device × category, every crossing a tile you can open: on a phone this replaces the flow,
- *  whose labels and bands don't fit a narrow screen, and on a desktop it's the exact numbers. */
-function ConnectGrid({ apps }: { apps: UsageRow[] }) {
-  const pick = useContext(PickCtx);
-  const [sel, setSel] = useState<{ c?: string; d?: string } | null>(null);
-  const devTot: Record<string, number> = {}, catTot: Record<string, number> = {}, cell: Record<string, number> = {};
-  for (const a of apps) {
-    const c = targetInfo(a.target, a.name).category;
-    for (const [d, v] of Object.entries(a.byDevice)) {
-      if (v <= 0) continue;
-      devTot[d] = (devTot[d] ?? 0) + v;
-      catTot[c] = (catTot[c] ?? 0) + v;
-      cell[c + '|' + d] = (cell[c + '|' + d] ?? 0) + v;
-    }
-  }
-  const devs = Object.keys(devTot).sort((a, b) => devTot[b] - devTot[a]);
-  const cats = Object.keys(catTot).sort((a, b) => catTot[b] - catTot[a]);
-  const max = Math.max(1, ...Object.values(cell));
-  const total = Object.values(devTot).reduce((s, v) => s + v, 0) || 1;
-  // A phone column is ~60px: cut to 11 characters, "Google Pixel 8a" and "Samsung SM-X710" both
-  // read as "Googl…"/"Sams…". The maker adds nothing the dot doesn't, so it goes, and the rest
-  // wraps onto two lines (CSS) instead of being cut.
-  const short = (n: string) => {
-    const s = n.replace(/^(google|samsung|galaxy|oneplus|xiaomi|redmi|motorola|nothing|realme|oppo|vivo)\s+/i, '');
-    return s.length > 20 ? s.slice(0, 19) + '…' : s;
-  };
-  const detail = useRef<HTMLDivElement>(null);
-  // The apps for a tapped square open under the whole grid, which on a phone is a screen away
-  // from a square in the top rows: the tap looked like it did nothing. Bring them into view.
-  useEffect(() => {
-    const el = detail.current;
-    if (!sel || !el) return;
-    const r = el.getBoundingClientRect();
-    // Its top lands a little under mid-screen: the tapped square stays in sight above it, and the
-    // floating tab bar can't cover it (block: 'nearest' parked it right behind the bar).
-    if (r.top > innerHeight * 0.6 || r.bottom < 0) scrollBy({ top: r.top - innerHeight * 0.42, behavior: 'smooth' });
-  }, [sel]);
-  const rows = sel ? apps
-    .filter((a) => (!sel.c || targetInfo(a.target, a.name).category === sel.c))
-    .map((a) => ({ a, v: sel.d ? a.byDevice[sel.d] ?? 0 : Object.values(a.byDevice).reduce((s, x) => s + x, 0) }))
-    .filter((x) => x.v > 0).sort((x, y) => y.v - x.v) : [];
-  const selTotal = rows.reduce((s, x) => s + x.v, 0);
-  const tap = (next: { c?: string; d?: string }) => {
-    haptic('tick');
-    setSel(sel && sel.c === next.c && sel.d === next.d ? null : next);
-  };
-  return (
-    <div>
-      <div class={cls('cgrid', devs.length >= 5 && 'dense')} style={{ '--cols': devs.length } as any}>
-        <span />
-        {devs.map((d) => (
-          <button key={d} class={cls('cg-head', sel?.d === d && !sel.c && 'on')} title={deviceNames.value[d] ?? 'Device'} onClick={() => tap({ d })}>
-            <i style={{ background: deviceFill(d) }} />
-            <span>{short(deviceNames.value[d] ?? 'Device')}</span>
-            <b>{dur(devTot[d])}</b>
-          </button>
-        ))}
-        {cats.map((c) => (
-          <Fragment key={c}>
-            <button class={cls('cg-row', sel?.c === c && !sel.d && 'on')} style={{ '--c': catInk(c).color } as any} title={categoryName(c)} onClick={() => tap({ c })}>
-              <span>{categoryName(c)}</span>
-              <b>{dur(catTot[c])}</b>
-            </button>
-            {devs.map((d) => {
-              const v = cell[c + '|' + d] ?? 0;
-              const on = sel && (!sel.c || sel.c === c) && (!sel.d || sel.d === d);
-              return (
-                <button key={d} class={cls('cg-cell', v === 0 && 'zero', sel && !on && 'dim', sel?.c === c && sel?.d === d && 'on')}
-                  style={{ '--c': catInk(c).color, '--k': v ? (0.14 + 0.72 * Math.sqrt(v / max)).toFixed(2) : 0 } as any}
-                  disabled={v === 0} onClick={() => tap({ c, d })} aria-label={`${categoryName(c)} on ${deviceNames.value[d] ?? 'device'}: ${dur(v)}`}>
-                  {v ? dur(v, true) : '–'}
-                </button>
-              );
-            })}
-          </Fragment>
-        ))}
-      </div>
-      {sel && (
-        <div class="flow-detail cg-detail" ref={detail} key={(sel.c ?? '') + (sel.d ?? '')}>
-          <div>
-            <h4>{sel.c && sel.d ? 'Category on this device' : sel.c ? 'Category' : 'Device'}</h4>
-            <b style={{ fontSize: 17 }}>{[sel.c && categoryName(sel.c), sel.d && (deviceNames.value[sel.d] ?? 'Device')].filter(Boolean).join(' on ')}</b>
-            <p class="muted small mt-s">{dur(selTotal)} · {pct(selTotal, total)}% of all screen time{sel.c && sel.d ? ` · ${pct(selTotal, catTot[sel.c])}% of this category` : ''}</p>
-            <div class="row gap wrap mt-s">
-              {sel.c && <Button small kind="ghost" onClick={() => pick('c:' + sel.c)}>Open category</Button>}
-              {sel.d && <Button small kind="ghost" onClick={() => pick('d:' + sel.d)}>Open device</Button>}
-            </div>
-          </div>
-          <div>
-            <h4>Apps and sites</h4>
-            <MiniRows total={selTotal} rows={rows.slice(0, 10).map(({ a, v }) => ({ id: a.target, label: targetInfo(a.target, a.name).name, value: v, color: swatch(a.target) }))} />
-            {rows.length > 10 && <p class="muted small mt-s">and {rows.length - 10} more</p>}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Connections({ apps, hours }: { apps: UsageRow[]; hours: Record<string, number[]> }) {
-  const pick = useContext(PickCtx);
-  const [sel, setSel] = useState<string | null>(null);
-  // The flow is for computers: on a phone (the Android app, or any narrow screen) its labels
-  // and bands don't fit, so phones get the grid alone.
-  const wide = innerWidth >= 640 && bridge.kind !== 'android';
-  const [view, setView] = useState<'flow' | 'grid'>(wide ? 'flow' : 'grid');
-  // Device, category, app: the time-of-day column read as noise, and the day charts say when.
-  const model = useMemo(() => flowModel(apps, hours, false, wide ? 16 : 11), [apps, hours, wide]);
-  if (!apps.length) return null;
-  const heads = model.columns.length === 4 ? ['When', 'Device', 'Category', 'App or site'] : ['Device', 'Category', 'App or site'];
-  const nodes = model.columns.flat();
-  const node = sel ? nodes.find((n) => n.id === sel) : null;
-  const lit = through(model.paths, sel);
-  const selTotal = sel ? lit[sel] ?? 0 : 0;
-  const colOf = (id: string) => model.columns.findIndex((c) => c.some((n) => n.id === id));
-  const kindName: Record<string, string> = { t: 'Part of the day', d: 'Device', c: 'Category', a: 'App or site', r: 'Apps & sites' };
-  return (
-    <Panel title="How it connects" action={wide ? <Seg options={[{ value: 'flow', label: 'Flow' }, { value: 'grid', label: 'Grid' }]} value={view} onChange={(v) => { setView(v); setSel(null); }} /> : <span class="muted small">Tap a square for its apps</span>}>
-      {view === 'grid' || !wide ? <ConnectGrid apps={apps} /> : <>
-      <p class="muted small" style={{ marginTop: -6, marginBottom: 8 }}>{sel ? <button class="link small" onClick={() => setSel(null)}>Clear the selection</button> : 'Click a device, category or app to trace it.'}</p>
-      <Flow columns={model.columns} paths={model.paths} format={(v) => dur(v)} heads={heads} selected={sel} onSelect={setSel} />
-      {node && sel && (
-        <div class="flow-detail" key={sel}>
-          <div>
-            <h4>{kindName[sel[0]]}</h4>
-            <div class="row gap" style={{ alignItems: 'baseline' }}>
-              <i class="dot" style={{ background: node.ink.color }} />
-              <b style={{ fontSize: 17 }}>{node.label}</b>
-              <span class="muted">{dur(selTotal)}</span>
-            </div>
-            {sel.startsWith('r:') ? (
-              <>
-                <p class="muted small mt-s">Smaller {categoryName(sel.slice(2)).toLowerCase()} apps and sites, folded together so the chart stays readable.</p>
-                <MiniRows total={selTotal} rows={model.restCount[sel.slice(2)].map((t) => apps.find((a) => a.target === t)!).sort((a, b) => b.seconds - a.seconds).slice(0, 10).map((a) => ({ id: a.target, label: targetInfo(a.target, a.name).name, value: a.seconds, color: swatch(a.target) }))} />
-              </>
-            ) : (
-              <>
-                {sel.startsWith('t:') && <p class="muted small mt-s">Time of day comes from each device's hourly totals, shared across its apps.</p>}
-                <Button small kind="ghost" class="mt-s" icon="chevR" onClick={() => pick(sel)}>Open details</Button>
-              </>
-            )}
-          </div>
-          <div class="stack" style={{ gap: 12 }}>
-            {model.columns.map((col, ci) => {
-              if (ci === colOf(sel)) return null;
-              const rows = col.filter((n) => (lit[n.id] ?? 0) > 0).map((n) => ({ id: n.id, label: n.label, value: lit[n.id], color: n.ink.color })).sort((a, b) => b.value - a.value).slice(0, 6);
-              if (!rows.length) return null;
-              return (
-                <div key={ci}>
-                  <h4>{heads[ci]}</h4>
-                  <MiniRows rows={rows} total={selTotal} />
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-      </>}
-    </Panel>
-  );
-}
-
-function WhereTimeGoes({ apps }: { apps: UsageRow[] }) {
-  const pick = useContext(PickCtx);
-  if (!apps.length) return null;
-  const cats = appCats(apps);
-  const total = apps.reduce((s, a) => s + a.seconds, 0);
-  return (
-    <>
-      <Panel title="Where the time goes" action={<span class="muted small">Tap a slice or a row</span>}>
-        <Balance cats={cats} total={total} />
-        <div class="hr" />
-        <Wheel groups={wheelGroups(apps)} format={(v) => dur(v)} onPick={pick} />
-      </Panel>
-      <Panel title="Everything at once" action={<span class="muted small">Area is time</span>}>
-        <Treemap items={treemapItems(apps)} format={(v) => dur(v)} onPick={pick} />
-      </Panel>
-    </>
   );
 }
 
@@ -662,8 +373,6 @@ function DayView({ date, setDate }: { date: string; setDate: (d: string) => void
             </div>
           </Panel>
           <Notes items={dayNotes(d.apps, d.seconds, hours, d.byDevice)} />
-          <WhereTimeGoes apps={d.apps} />
-          <Connections apps={d.apps} hours={d.hours} />
           <div class="grid-2">
             <Panel title="Apps & sites"><AppTable apps={d.apps} total={d.seconds} /></Panel>
             <Panel title="Trees planted">
@@ -751,7 +460,6 @@ function PeriodView({ days, onPickDay }: { days: number; onPickDay: (d: string) 
   const wdAvg = wdSum.map((v, i) => (wdN[i] ? v / wdN[i] : 0));
 
   const peak = hourTot.indexOf(Math.max(...hourTot));
-  const active = hourTot.map((v, h) => [v, h]).filter(([v]) => v > Math.max(120, hourTot[peak] * 0.2));
   const weekend = (wdAvg[5] + wdAvg[6]) / 2, weekdays = wdAvg.slice(0, 5).reduce((s, v) => s + v, 0) / 5;
   const night = hourTot.slice(23).concat(hourTot.slice(0, 5)).reduce((s, v) => s + v, 0);
 
@@ -775,90 +483,35 @@ function PeriodView({ days, onPickDay }: { days: number; onPickDay: (d: string) 
   const week = trees.filter((t) => weekOf(t.started) === wk);
   const weekGrown = week.filter((t) => t.status === 'completed').length;
   const resultClass: Record<string, string> = { clean: 'clean', frozen: 'frozen', broken: 'broken', free: 'free', nodata: '' };
-  // A period with under half its days recorded (before Canopy was installed) isn't a fair
-  // comparison: it read as +213% against a week that was mostly missing.
-  const weekRows = periods.slice(0, days === 7 ? 5 : 3)
-    .map((p, k) => ({ k, total: p.reduce((s, d) => s + d.seconds, 0), from: p[0]?.date, to: p[p.length - 1]?.date, full: p.filter((d) => d.seconds > 0).length >= days / 2 }))
-    .filter((r, i) => i === 0 || r.full);
-  const weekMax = Math.max(1, ...weekRows.map((r) => r.total));
 
   return (
     <PickCtx.Provider value={setPick}>
       {pick && <Drill id={pick} apps={data.apps} hours={devHours} days={days} onClose={() => setPick(null)} />}
-      <div class="kpis" style={{ '--n': 5 } as any}>
+      <div class="kpis">
         <Stat label="Daily average" sub={change !== null ? <span class={cls(change > 0 ? 'bad' : 'good')}>{change > 0 ? '▲' : '▼'} {Math.abs(change)}% vs before</span> : undefined}><Count value={total / tracked} format={(v) => dur(v)} /></Stat>
-        <Stat label="Total"><Count value={total} format={(v) => dur(v)} /></Stat>
         <Stat label="Distracting" sub={`${pct(buckets.distracting, total)}% of the time`}><Count value={buckets.distracting} format={(v) => dur(v)} /></Stat>
         <Stat label="Focused" sub={plural(grown.length, 'tree')}><Count value={focus * 60} format={(v) => dur(v)} /></Stat>
         <Stat label="Reels" sub={`${Math.round(reels / tracked)} a day`}><Count value={reels} /></Stat>
       </div>
       <Panel title="Screen time" action={<Seg options={[{ value: 'category', label: 'By category' }, { value: 'device', label: 'By device' }]} value={stackBy} onChange={setStackBy} />}>
-        <Trend points={list.map((d) => d.seconds)} prev={prevFull ? prev!.map((d) => d.seconds) : undefined} labels={list.map(label)} titles={list.map((d) => dateLabel(d.date, 'long'))} breakdown={daySplit} format={(v) => dur(v, true)} onPick={(i) => onPickDay(list[i].date)} avg={total / tracked} highlight={list.length - 1} height={220} prevLabel={days === 7 ? 'last week' : 'before'} />
+        <Trend points={list.map((d) => d.seconds)} prev={prevFull ? prev!.map((d) => d.seconds) : undefined} labels={list.map(label)} titles={list.map((d) => dateLabel(d.date, 'long'))} breakdown={daySplit} format={(v) => dur(v, true)} onPick={(i) => onPickDay(list[i].date)} />
         <div class="row between mt-s wrap" style={{ gap: 8 }}>
-          <Legend items={stackBy === 'category' ? catsShown.slice(0, 8).map((c) => ({ color: catInk(c).color, label: <>{categoryName(c)} <b>{dur(cats[c])}</b></> })) : devIds.map((dev) => ({ color: deviceFill(dev), label: deviceNames.value[dev] ?? 'Device' }))} />
-          {prevFull && <span class="muted small">Dashed: {days === 7 ? 'the week before' : 'the 30 days before'} · hover or tap a day for its breakdown</span>}
-        </div>
-        {weekRows.length > 1 && (
-          <>
-            <div class="sub-head">{days === 7 ? 'This week against the four before' : 'These 30 days against the 60 before'}</div>
-            <div class="week-compare">
-              {weekRows.map((r) => {
-                const next = weekRows[weekRows.indexOf(r) + 1];
-                const d = next && next.total ? Math.round(((r.total - next.total) / next.total) * 100) : null;
-                return (
-                  <div class={cls('wc-row', r.k === 0 && 'now')} key={r.k}>
-                    <span>{r.k === 0 ? (days === 7 ? 'This week' : 'Last 30 days') : r.from ? `${dateLabel(r.from).split(' ')[1]} ${new Date(r.from + 'T12:00').toLocaleDateString([], { month: 'short' })}` : ''}</span>
-                    <div class="wc-bar"><div style={{ width: `${(r.total / weekMax) * 100}%`, animationDelay: `${r.k * 0.06}s` }} /></div>
-                    <span>{dur(r.total / days)}<span class="muted">/d</span></span>
-                    <span class={cls(d !== null && (d > 0 ? 'bad' : 'good'))}>{d === null ? '' : `${d > 0 ? '+' : ''}${d}%`}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        )}
-      </Panel>
-      <Notes items={notes} />
-      <WhereTimeGoes apps={data.apps} />
-      <Connections apps={data.apps} hours={devHours} />
-      <Panel title="Your rhythm" action={<span class="muted small">An average day over these {days} days</span>}>
-        <div class="rhythm">
-          <div>
-            <div class="sub-head" style={{ marginTop: 0 }}>Hour by hour</div>
-            <Trend points={hourTot} labels={hourTot.map((_, h) => (h % 3 === 0 ? hourShort(h) : ''))} titles={hourTot.map((_, h) => `${hourName(h)} – ${hourName((h + 1) % 24)}, on average`)} breakdown={typicalSplit} height={180} format={(v) => dur(v, true)} highlight={peak} bands={PARTS.map((p) => ({ from: p.from, to: p.to, label: p.label }))} />
-          </div>
-          <div>
-            <div class="sub-head" style={{ marginTop: 0 }}>Day of the week</div>
-            <Bars bars={wdAvg.map((v, i) => [['v', v, i >= 5 ? '#F4B183' : '#7FB2F0']] as [string, number, string][])} labels={WD} height={150} format={(v) => dur(v)} />
-          </div>
-        </div>
-        <div class="rhythm-facts">
-          {hourTot[peak] > 0 && <span>Busiest hour <b>{hourName(peak)}</b> ({dur(hourTot[peak])})</span>}
-          {active.length > 0 && <span>Usually on from <b>{hourName(active[0][1])}</b> to <b>{hourName((active[active.length - 1][1] + 1) % 24)}</b></span>}
-          <span>Weekends <b>{dur(weekend)}</b> a day, weekdays <b>{dur(weekdays)}</b></span>
-          {night > 600 && <span class="bad">After 11 PM: <b>{dur(night)}</b> a night</span>}
+          <Legend items={stackBy === 'category' ? catsShown.slice(0, 6).map((c) => ({ color: catInk(c).color, label: <>{categoryName(c)} <b>{dur(cats[c])}</b></> })) : devIds.map((dev) => ({ color: deviceFill(dev), label: deviceNames.value[dev] ?? 'Device' }))} />
+          {prevFull && <span class="muted small">Dashed: {days === 7 ? 'the week before' : 'the 30 days before'}</span>}
         </div>
       </Panel>
+      <Notes items={notes.slice(0, 3)} />
       <div class="grid-2">
-        <Panel title="Focus grove" action={<button class="link small" onClick={() => go('grove')}>Grove</button>}>
-          {/* The Grove's own forest for this week, so both screens show the same trees in the
-              same places. The bars below still cover the whole period. */}
-          <div class="forest" style={{ border: 0 }}>
-            <GroveScene sessions={week} week={wk} onPick={() => go('grove')} />
+        <Panel title="Focus" action={<button class="link small" onClick={() => go('grove')}>Grove</button>}>
+          {/* The trees this period grew, on a shelf: the squeezed half-width forest that used to
+              sit here drew a whole island for a handful of trees and read as broken. */}
+          <div class="tree-shelf" aria-label={`${grown.length} trees grown`}>
+            {grown.length === 0 ? <span class="muted small">No trees yet. A 25-minute session plants the first.</span>
+              : grown.slice(-14).map((t, i) => <span key={t.id} class="shelf-tree" style={{ animationDelay: `${i * 0.05}s` }}><Tree seed={t.seed} species={t.species} minutes={t.minutes} size={46} /></span>)}
           </div>
+          <Bars bars={list.map((d) => [['f', d.focusMin, 'var(--good)']] as [string, number, string][])} labels={list.map(label)} height={110} onPick={(i) => onPickDay(list[i].date)} format={(v) => `${v} min`} goal={state.value!.rules.dailyFocusGoal || undefined} />
           <p class="muted small mt-s">This week: {weekGrown} {weekGrown === 1 ? 'tree' : 'trees'}, {tierOf(weekGrown).name.toLowerCase()}.</p>
-          <div class="mt-s">
-            <Bars bars={list.map((d) => [['f', d.focusMin, 'var(--good)']] as [string, number, string][])} labels={list.map(label)} height={90} onPick={(i) => onPickDay(list[i].date)} format={(v) => `${v} min`} goal={state.value!.rules.dailyFocusGoal || undefined} />
-          </div>
         </Panel>
-        {/* An empty chart is a screen of scrolling on a phone for nothing: no reels and no limit
-            this period, no panel. */}
-        {(list.some((d) => d.reels > 0) || state.value!.enforce.reels.base != null) && <Panel title="Reels per day">
-          <Bars bars={list.map((d) => [['r', d.reels, d.reelLimit !== null && d.reels > d.reelLimit ? 'var(--bad)' : 'var(--ember)']] as [string, number, string][])} labels={list.map(label)} height={160} onPick={(i) => onPickDay(list[i].date)} format={(v) => `${v} reels`} goal={state.value!.enforce.reels.base ?? undefined} />
-        </Panel>}
-      </div>
-      <div class="grid-2">
-        <Panel title="Top apps & sites" action={prevFull ? <span class="muted small">▲▼ vs the {days === 7 ? 'week' : 'month'} before</span> : undefined}><AppTable apps={data.apps.slice(0, 14)} total={total} before={prevFull ? prevApps : undefined} /></Panel>
         <Panel title="Streak days">
           <div class="cal">
             {list.map((d, i) => (
@@ -869,6 +522,22 @@ function PeriodView({ days, onPickDay }: { days: number; onPickDay: (d: string) 
           </div>
           <Legend items={[{ color: 'var(--good)', label: 'Clean' }, { color: 'var(--steel)', label: 'Freeze used' }, { color: 'var(--ember)', label: 'Over a limit or missed goal' }]} />
         </Panel>
+      </div>
+      <Panel title="Your day, on average" action={<span class="muted small">{days === 7 ? 'This week' : 'Last 30 days'}</span>}>
+        <Trend points={hourTot} labels={hourTot.map((_, h) => (h % 3 === 0 ? hourShort(h) : ''))} titles={hourTot.map((_, h) => `${hourName(h)} – ${hourName((h + 1) % 24)}, on average`)} breakdown={typicalSplit} height={160} format={(v) => dur(v, true)} />
+        <div class="rhythm-facts">
+          {hourTot[peak] > 0 && <span>Busiest hour <b>{hourName(peak)}</b></span>}
+          <span>Weekends <b>{dur(weekend)}</b> a day, weekdays <b>{dur(weekdays)}</b></span>
+          {night > 600 && <span class="bad">After 11 PM: <b>{dur(night)}</b> a night</span>}
+        </div>
+      </Panel>
+      <div class="grid-2">
+        <Panel title="Top apps & sites" action={prevFull ? <span class="muted small">▲▼ vs before</span> : undefined}><AppTable apps={data.apps.slice(0, 8)} total={total} before={prevFull ? prevApps : undefined} /></Panel>
+        {(list.some((d) => d.reels > 0) || state.value!.enforce.reels.base != null) ? (
+          <Panel title="Reels per day">
+            <Bars bars={list.map((d) => [['r', d.reels, d.reelLimit !== null && d.reels > d.reelLimit ? 'var(--bad)' : 'var(--ember)']] as [string, number, string][])} labels={list.map(label)} height={150} onPick={(i) => onPickDay(list[i].date)} format={(v) => `${v} reels`} />
+          </Panel>
+        ) : <div />}
       </div>
     </PickCtx.Provider>
   );

@@ -104,7 +104,8 @@ var achDefs = []achDef{
 
 	{"species-5", "collection", "species", "Botanist", "Grow 5 different species.", 5, 2},
 	{"species-12", "collection", "species", "Arborist", "Grow 12 different species.", 12, 3},
-	{"species-24", "collection", "species", "Every tree", "Grow every species there is.", 24, 5},
+	// Was "every species there is" when there were 24; there are more now, so it says what it counts.
+	{"species-24", "collection", "species", "Arboretum", "Grow 24 different species.", 24, 5},
 	{"level-5", "collection", "level", "Level 5", "Reach level 5.", 5, 1},
 	{"level-10", "collection", "level", "Level 10", "Reach level 10.", 10, 2},
 	{"level-20", "collection", "level", "Level 20", "Reach level 20.", 20, 4},

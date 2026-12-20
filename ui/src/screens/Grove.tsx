@@ -4,7 +4,6 @@ import { haptic } from '../bridge';
 import { celebrate } from '../fx';
 import { go } from '../nav';
 import { Button, Count, Icon, PageHead, Panel, Sheet } from '../components/ui';
-import { Stat } from '../components/charts';
 import { Forest, TIERS, WEATHER_WORDS, forestWeather, layout, posOf, tierOf, type Arrange } from '../components/Forest';
 import { skyFor } from '../components/Scene';
 import { Tree, speciesFor, speciesName } from '../components/Tree';
@@ -105,7 +104,7 @@ export function GroveScene({ sessions, week, onPick, arrange }: { sessions: Sess
   return (
     <Forest
       key={week} sessions={sessions} seed={weekSeed(week)} onPick={onPick} sky={thisWeek ? skyFor() : 'day'}
-      width={innerWidth >= 760 ? 640 : 420} height={innerWidth >= 760 ? 300 : 320}
+      width={innerWidth >= 760 ? 900 : 420} height={innerWidth >= 760 ? 310 : 300}
       weather={thisWeek && lw ? lw.weather : undefined}
       ground={thisWeek && lw ? { dryness: lw.dryness, wet: lw.wet, wind: lw.wind, snow: lw.weather === 'snow' } : null}
       arrange={arrange}
@@ -164,80 +163,84 @@ export function Grove() {
   const grownSpecies = useMemo(() => new Set((list ?? []).filter((x) => x.status === 'completed').map((x) => speciesFor(x.species, x.seed))), [list]);
   const weeks = [...byWeek.keys()].sort().reverse();
   if (!weeks.includes(thisWeek)) weeks.unshift(thisWeek);
-  const forestQuests = s.quests.filter((q) => q.kind === 'weekly' && q.id.startsWith('forest'));
+  const focused = grown.reduce((t, x) => t + x.minutes, 0);
+  const withered = cur.length - grown.length;
+  const toNext = nextTier ? nextTier.min - grown.length : 0;
+  const prevTier = [...TIERS].reverse().find((t) => t.min <= grown.length) ?? TIERS[0];
 
+  // The Grove, calmer (2.8): one card for the week (its name, the forest, how far to the next
+  // size of forest), the collection, past weeks. The four stat tiles, the forest quests (Rewards
+  // has them) and the rules text crowded the forest off the first screen on a phone.
   return (
-    <div class="page">
-      <PageHead title="Grove" sub="Every finished session plants a tree; every week grows a forest. Bigger forests pay out free time." />
-      <div class="kpis">
-        <Stat label={week === thisWeek ? "This week" : "That week"} invert>{<Count value={grown.length} />}<small> trees</small></Stat>
-        <Stat label="All time">{<Count value={s.stats.sessions} />}</Stat>
-        <Stat label="Species grown" sub={`${s.species.filter((x) => x.owned).length} unlocked`}>{grownSpecies.size}<small>/{s.species.length}</small></Stat>
-        <Stat label="Focused this week">{dur(grown.reduce((t, x) => t + x.minutes, 0) * 60)}</Stat>
-      </div>
+    <div class="page grove">
+      <PageHead title="Grove" sub="Every focus session you finish plants a tree. Each week grows its own forest." />
 
-      <div class="forest">
-        <GroveScene
-          sessions={cur} week={week} onPick={setPick}
-          arrange={arranging ? { selected: moving, onSelect: (id) => { haptic('tick'); setMoving(id); }, onPlace: plant } : undefined}
-        />
-        <div class="forest-head">
-          <div>
+      <section class="grove-card">
+        <div class="grove-bar">
+          <div class="grow" style={{ minWidth: 0 }}>
             <span class="eyebrow">{week === thisWeek ? 'This week' : weekLabel(week)}</span>
-            <div class="forest-tier">{tier.name}</div>
-            <span class="forest-sub">{grown.length} {grown.length === 1 ? 'tree' : 'trees'}{cur.length > grown.length ? `, ${cur.length - grown.length} withered` : ''}{nextTier ? ` · ${nextTier.min - grown.length} more to ${nextTier.name.toLowerCase()}` : ''}</span>
-            <span class="forest-sub">{WEATHER_WORDS[forestWeather(grown.length, cur.length - grown.length, new Date().getMonth(), weekSeed(week), week === thisWeek && skyFor() === 'night')]}</span>
+            <div class="grove-tier">{tier.name}</div>
+            <span class="muted small">
+              {grown.length} {grown.length === 1 ? 'tree' : 'trees'}{withered ? `, ${withered} withered` : ''}{focused ? ` · ${dur(focused * 60)} focused` : ''}
+              {' · '}{WEATHER_WORDS[forestWeather(grown.length, withered, new Date().getMonth(), weekSeed(week), week === thisWeek && skyFor() === 'night')].toLowerCase()}
+            </span>
           </div>
-          <div class="stack" style={{ gap: 6, alignItems: 'flex-end' }}>
-            <div class="week-nav">
-              <button class="icon-btn subtle" onClick={() => setWeek(shiftWeek(week, -1))} aria-label="Previous week"><Icon name="chevL" size={18} /></button>
-              <button class="icon-btn subtle" disabled={week >= thisWeek} onClick={() => setWeek(shiftWeek(week, 1))} aria-label="Next week"><Icon name="chevR" size={18} /></button>
+          <div class="week-nav">
+            <button class="icon-btn" onClick={() => { haptic('tick'); setWeek(shiftWeek(week, -1)); }} aria-label="Previous week"><Icon name="chevL" size={18} /></button>
+            <button class="icon-btn" disabled={week >= thisWeek} onClick={() => { haptic('tick'); setWeek(shiftWeek(week, 1)); }} aria-label="Next week"><Icon name="chevR" size={18} /></button>
+          </div>
+        </div>
+        <div class="forest">
+          <GroveScene
+            sessions={cur} week={week} onPick={setPick}
+            arrange={arranging ? { selected: moving, onSelect: (id) => { haptic('tick'); setMoving(id); }, onPlace: plant } : undefined}
+          />
+          {arranging && (
+            <div class="arrange-bar">
+              <Icon name="grove" size={16} />
+              <span class="grow">{moving === null ? 'Tap a tree to pick it up.' : 'Now tap the ground where it should grow.'}</span>
+              <Button small onClick={() => { setArranging(false); setMoving(null); }}>Done</Button>
             </div>
+          )}
+        </div>
+        <div class="grove-foot">
+          {nextTier ? (
+            <div class="tier-progress">
+              <div class="row between small"><b>{toNext} more {toNext === 1 ? 'tree' : 'trees'} to {nextTier.name.toLowerCase()}</b><span class="muted">{grown.length}/{nextTier.min}</span></div>
+              <div class="meter"><div class="meter-fill" style={{ width: `${Math.min(100, ((grown.length - prevTier.min) / Math.max(1, nextTier.min - prevTier.min)) * 100)}%`, background: 'var(--good)' }} /></div>
+            </div>
+          ) : <div class="tier-progress"><b class="small">The biggest forest there is. Keep it growing.</b></div>}
+          <div class="row gap wrap">
             {week === thisWeek && (
               <button class="live-chip" onClick={() => setPlaceOpen(true)}>
                 <Icon name="globe" size={13} />
-                {lw ? `${lw.place || 'Here'} · ${lw.temp}° · ${WEATHER_LABEL[lw.weather]}${lw.dryness > 0.45 ? ' · dry spell' : lw.wet > 0.35 ? ' · wet ground' : ''}` : 'Live weather'}
+                {lw ? `${lw.place || 'Here'} · ${lw.temp}° · ${WEATHER_LABEL[lw.weather]}` : 'Live weather'}
               </button>
             )}
             {cur.length > 0 && <button class="live-chip" onClick={() => { setArranging(!arranging); setMoving(null); }}><Icon name="grove" size={13} /> {arranging ? 'Done' : 'Arrange'}</button>}
           </div>
         </div>
-        {arranging && (
-          <div class="arrange-bar">
-            <Icon name="grove" size={16} />
-            <span class="grow">{moving === null ? 'Tap a tree to pick it up.' : 'Now tap the ground where it should grow.'}</span>
-            <Button small onClick={() => { setArranging(false); setMoving(null); }}>Done</Button>
-          </div>
-        )}
-      </div>
+      </section>
       <PlaceSheet open={placeOpen} onClose={() => setPlaceOpen(false)} />
 
-      {cur.length > grown.length && (
+      {withered > 0 && (
         <div class="withered-strip">
-          <span><b>{cur.length - grown.length} withered</b> this week, shown as stumps: they don't count toward the forest.</span>
+          <span><b>{withered} withered</b> this week, shown as stumps: they don't count toward the forest.</span>
           {Object.entries(cur.filter((x) => x.status !== 'completed').reduce((m, x) => ({ ...m, [x.reason || 'gave up']: (m[x.reason || 'gave up'] ?? 0) + 1 }), {} as Record<string, number>)).map(([r, n]) => (
             <span key={r}>{n} × {r}</span>
           ))}
         </div>
       )}
+      {list && list.length === 0 && <Button icon="focus" onClick={() => go('focus')}>Plant your first tree</Button>}
 
-      <div class="grid-2">
-        <Panel title="This week's forest rewards" action={<button class="link small" onClick={() => go('rewards')}>All rewards</button>}>
-          <div class="quest-list">{forestQuests.map((q) => <QuestRow key={q.id} q={q} />)}</div>
-          {list && list.length === 0 && <Button class="mt" icon="focus" onClick={() => go('focus')}>Plant your first tree</Button>}
-        </Panel>
-        <Panel title="How trees grow">
-          <ul class="rules-list">
-            <li><b>Longer sessions grow bigger trees.</b> Some species only grow from long ones: Italian cypress and Japanese cherry at 45 minutes, Baobab at an hour, Coast redwood at 90, the Banyan at two hours.</li>
-            <li><b>Levelling up unlocks species.</b> Others are seeds you buy with coins.</li>
-            <li><b>Pick a species</b> when you start a session, or let the grove choose.</li>
-            <li><b>Give up and it withers.</b> A stump stays in that week's forest, and it brings the weather in.</li>
-          </ul>
-        </Panel>
+      <div class="wallet-row grove-stats">
+        <div><b><Count value={s.stats.sessions} /></b><span><Icon name="grove" size={13} /> trees in all</span></div>
+        <div><b>{grownSpecies.size}<small>/{s.species.length}</small></b><span><Icon name="star" size={13} /> species grown</span></div>
+        <div><b>{s.species.filter((x) => x.owned).length}</b><span><Icon name="check" size={13} /> unlocked</span></div>
       </div>
 
       <Panel title="Past forests">
-        <div class="week-grid">
+        <div class="week-row">
           {weeks.slice(0, 16).map((w) => {
             const xs = byWeek.get(w) ?? [];
             const n = xs.filter((x) => x.status === 'completed').length;
@@ -246,7 +249,7 @@ export function Grove() {
                 <Forest compact sessions={xs} seed={weekSeed(w)} />
                 <div>
                   <b>{n} {n === 1 ? 'tree' : 'trees'}</b>
-                  <span class="muted small block">{w === thisWeek ? 'This week' : weekLabel(w)} · {tierOf(n).name}</span>
+                  <span class="muted small block">{w === thisWeek ? 'This week' : weekLabel(w)}</span>
                 </div>
               </button>
             );
@@ -260,10 +263,10 @@ export function Grove() {
             const got = grownSpecies.has(sp.id);
             return (
               <div key={sp.id} class={cls('dex-card', got && 'grown', !sp.owned && 'locked')} style={{ animationDelay: `${i * 0.02}s` }}>
-                <Tree seed={(i + 1) * 7919} species={sp.id} minutes={Math.max(60, sp.minMin)} size={76} />
+                <Tree seed={(i + 1) * 7919} species={sp.id} minutes={Math.max(60, sp.minMin)} size={innerWidth < 640 ? 58 : 72} />
                 <strong>{sp.name}</strong>
                 <span class="muted small">
-                  {!sp.owned ? (sp.level ? `Level ${sp.level}` : `${sp.price} coins`) : got ? 'Grown' : 'Not grown yet'}
+                  {!sp.owned ? (sp.level ? `Level ${sp.level}` : `${sp.price} coins`) : got ? 'Grown' : 'Not yet'}
                   {sp.minMin ? ` · ${sp.minMin}+ min` : ''}
                 </span>
               </div>
@@ -271,6 +274,17 @@ export function Grove() {
           })}
         </div>
       </Panel>
+
+      <details class="panel how">
+        <summary><span class="grow">How trees grow</span><Icon name="down" size={18} /></summary>
+        <ul class="rules-list mt">
+          <li><b>Longer sessions grow bigger trees,</b> and a new tree keeps filling out over its first two days. Some species only grow from long sessions: Italian cypress, Japanese cherry and Wisteria at 45 minutes, Baobab and the Dragon blood tree at an hour, Coast redwood at 90, the Banyan at two hours.</li>
+          <li><b>Levelling up unlocks species.</b> Others are seeds you buy with coins in Rewards.</li>
+          <li><b>Pick a species</b> when you start a session, or let the grove choose.</li>
+          <li><b>Give up and it withers.</b> A stump stays in that week's forest and brings the weather in.</li>
+          <li><b>The forest grows wildlife:</b> rabbits from 3 trees, a deer at 12, a pond at 20.</li>
+        </ul>
+      </details>
 
       <Sheet open={!!pick} onClose={() => setPick(null)} title={pick ? (pick.status === 'abandoned' ? 'Withered' : speciesName(speciesFor(pick.species, pick.seed))) : ''}>
         {pick && (

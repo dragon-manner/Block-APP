@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { act, api, say, state } from '../api';
 import { haptic } from '../bridge';
@@ -77,7 +78,7 @@ export function ChestArt({ open, rare, size = 96 }: { open: boolean; rare?: bool
 }
 
 /** The jar on top of Rewards: what's in it and what it's for next. */
-export function WishJar({ onAdd }: { onAdd: () => void }) {
+export function WishJar({ onAdd, children }: { onAdd: () => void; children?: ComponentChildren }) {
   const s = state.value!;
   const jar = s.wallet.jar ?? 0;
   const open = (s.wishes ?? []).filter((w) => !w.earned);
@@ -86,26 +87,19 @@ export function WishJar({ onAdd }: { onAdd: () => void }) {
   const fill = next ? jar / next.price : jar > 0 ? 1 : 0;
   return (
     <section class="panel jar-hero">
-      <JarArt fill={fill} size={innerWidth < 520 ? 104 : 132} />
+      <JarArt fill={fill} size={innerWidth < 520 ? 84 : 112} />
       <div style={{ minWidth: 0 }}>
-        <span class="eyebrow">Wish jar</span>
+        <div class="row between"><span class="eyebrow">Wish jar</span><Button small kind="ghost" icon="plus" onClick={onAdd}>Add a wish</Button></div>
         <div class="jar-amount"><Count value={jar} format={rupees} /></div>
         {ready.length > 0 ? (
           <p><b class="good">{ready.length === 1 ? `${ready[0].title} is yours to claim.` : `${ready.length} wishes are ready to claim.`}</b> You earned {ready.length === 1 ? 'it' : 'them'}.</p>
         ) : next ? (
           <p><b>{rupees(Math.max(0, next.price - jar))}</b> to go for <b>{next.title}</b>{next.needStreak > s.wallet.streak ? <>, and a {next.needStreak}-day streak</> : null}.</p>
         ) : (
-          <p>Put the things you want on the list. Good days fill the jar, bad ones empty it, and when it covers one, it's earned.</p>
+          <p>Add something you want to buy. Good days fill the jar, and when it covers the price, it's yours.</p>
         )}
-        <div class="jar-earn">
-          <span><Icon name="focus" size={13} /> ₹1 per 2 focused min</span>
-          <span><Icon name="target" size={13} /> ₹40 focus goal</span>
-          <span><Icon name="star" size={13} /> ₹30 clean day</span>
-          <span><Icon name="tasks" size={13} /> ₹20+ task on time</span>
-          <span class="bad"><Icon name="clock" size={13} /> misses take it back</span>
-        </div>
-        {!open.length && <Button class="mt" icon="plus" onClick={onAdd}>Add a wish</Button>}
       </div>
+      {children && <div class="jar-list">{children}</div>}
     </section>
   );
 }
@@ -205,7 +199,7 @@ export function WishSheet({ open, wish, onClose }: { open: boolean; wish: Wish |
 }
 
 /** The wish list, the earned shelf, and the claim moment. */
-export function WishList({ onAdd, onEdit }: { onAdd: () => void; onEdit: (w: Wish) => void }) {
+export function WishList({ onAdd, onEdit, bare }: { onAdd: () => void; onEdit: (w: Wish) => void; bare?: boolean }) {
   const s = state.value!;
   const all = s.wishes ?? [];
   const open = all.filter((w) => !w.earned);
@@ -217,9 +211,10 @@ export function WishList({ onAdd, onEdit }: { onAdd: () => void; onEdit: (w: Wis
       setWon(w);
     }
   };
-  return (
-    <Panel title="Wishes" action={<Button small kind="ghost" icon="plus" onClick={onAdd}>Add</Button>}>
-      {open.length === 0 && <p class="muted">Nothing on the list yet. Add what you want to buy, a book, a headphone case, and earn it.</p>}
+  if (bare && !all.length) return null;
+  const body = (
+    <>
+      {open.length === 0 && !bare && <p class="muted">Nothing on the list yet. Add what you want to buy, a book, a headphone case, and earn it.</p>}
       <div class="wish-list">
         {open.map((w, i) => <WishRow key={w.id} w={w} first={i === 0} last={i === open.length - 1} onEdit={onEdit} onClaim={claim} />)}
       </div>
@@ -248,12 +243,15 @@ export function WishList({ onAdd, onEdit }: { onAdd: () => void; onEdit: (w: Wis
           </div>
         )}
       </Sheet>
-    </Panel>
+    </>
   );
+  // Bare: inside the jar's own card (Rewards). Not a component made per render: a wrapper
+  // defined here would be a new type every time and remount the claim sheet under the user.
+  return bare ? body : <Panel title="Wishes" action={<Button small kind="ghost" icon="plus" onClick={onAdd}>Add</Button>}>{body}</Panel>;
 }
 
 /** The daily chest: shut until the day's focus goal is met, then one seeded surprise. */
-export function ChestCard() {
+export function ChestCard({ bare }: { bare?: boolean }) {
   const s = state.value!;
   const c = s.chest;
   const [got, setGot] = useState<{ coins: number; jar: number; breaks: number; rare: boolean } | null>(null);
@@ -268,6 +266,21 @@ export function ChestCard() {
       say(`${r.rare ? 'A rare chest! ' : ''}+${r.coins} coins, +${rupees(r.jar)} in the jar${r.breaks ? `, +${r.breaks} min free` : ''}`, 'good');
     }
   };
+  if (bare) {
+    return (
+      <div class={cls('chest-row', c.ready && !opened && 'ready')}>
+        <ChestArt open={opened} rare={opened && loot.rare} size={58} />
+        <div class="grow" style={{ minWidth: 0 }}>
+          <b>Daily chest</b>
+          <span class="muted small block">
+            {opened ? <>Inside: +{loot.coins} coins, +{rupees(loot.jar)}{loot.breaks > 0 ? `, +${loot.breaks} min` : ''}. A new one tomorrow.</>
+              : c.ready ? 'Goal met. Open it!' : `Opens when you hit today's focus goal: ${plural(c.need, 'minute')} to go.`}
+          </span>
+        </div>
+        {!opened && <Button small kind={c.ready ? 'primary' : 'ghost'} icon="chest" disabled={!c.ready} onClick={openIt}>Open</Button>}
+      </div>
+    );
+  }
   return (
     <Panel title="Daily chest" action={<span class="muted small">{opened ? 'Opened today' : 'Hit the focus goal'}</span>}>
       <div class="chest">

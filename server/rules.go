@@ -72,11 +72,14 @@ func defaultRules() Rules {
 		Quiet:           Quiet{From: "23:30", To: "07:00", BlockReels: true, Categories: []string{"social", "video"}},
 		FocusCategories: []string{"social", "video", "games", "news", "shopping"},
 		Penalties: Penalties{
-			OverdueReels: 5, OverdueCoins: 15, Lockdown: true, GiveUpCoins: 10, GiveUpReels: 3,
-			MissedGoalCoins: 20, MissedGoalReels: 5, GoalLockdown: false, Escalate: true, BreaksLost: 10,
+			// The Gentle preset (Limits → Consequences): small costs, no lockdowns. New accounts
+			// started on Firm, with overdue tasks locking every device, and that read as harsh
+			// before anyone had chosen it. Firm and Harsh are one tap away.
+			OverdueReels: 3, OverdueCoins: 10, Lockdown: false, GiveUpCoins: 5, GiveUpReels: 2,
+			MissedGoalCoins: 10, MissedGoalReels: 2, GoalLockdown: false, Escalate: false, BreaksLost: 5,
 		},
 		CategoryOverrides: map[string]string{},
-		DailyFocusGoal:    100,
+		DailyFocusGoal:    60, // an hour a day to start (two or three 25s), not 100 minutes
 	}
 }
 

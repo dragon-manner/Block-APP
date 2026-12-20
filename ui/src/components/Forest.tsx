@@ -1,5 +1,6 @@
 import { TreeShape } from './Tree';
 import { Butterfly, Deer, Pond, Rabbit, Scene, type Sky, type Weather } from './Scene';
+import { Pip, type PipMood } from './Pip';
 import type { SessionRow } from '../types';
 
 // A week's sessions planted on one island, under a sky that tells you how the week went.
@@ -17,7 +18,10 @@ function rng(seed: number) {
   };
 }
 
-const RY = 44;
+/** The island's depth, in scene units. It was 44 at every size, and a desktop-wide scene drew a
+ *  sliver of ground under a screen of sky; wide scenes get a deeper island (and stand the trees
+ *  further apart front to back). Every placement below goes through the same RY. */
+const islandRY = (W: number) => Math.round(Math.min(70, Math.max(44, W * 0.066)));
 
 export const TIERS = [
   { min: 0, name: 'Bare ground' },
@@ -56,6 +60,15 @@ export const WEATHER_WORDS: Record<Weather, string> = {
   drizzle: 'A light drizzle',
   golden: 'Golden light: a big week',
   aurora: 'Northern lights: a big week',
+};
+
+/** Bushes are foliage, not ground: drawn in the ground's own colours they read as rocks, and on
+ *  dry ground as dark holes. */
+const BUSH: Record<Sky, [string, string, string]> = {
+  dawn: ['#2F6040', '#3D7A52', '#55956A'],
+  day: ['#2E7A45', '#3C9656', '#5BB571'],
+  dusk: ['#2D4C40', '#3A5E4E', '#4A735F'],
+  night: ['#173A31', '#1F4A3F', '#2B5C4E'],
 };
 
 const GROUND: Record<Sky, [string, string, string]> = {
@@ -136,18 +149,35 @@ function Stump() {
 }
 
 export type Ground = { dryness: number; wet: number; wind?: number; snow?: boolean };
+
+/** Where Pip stands in a scene of W x H: front left of the island, in scene units. Drawn inside
+ *  the SVG so it scales with the forest; on a wide desktop window the HTML Pip that floated over
+ *  the corner was a postage stamp beside a 1300px island. Today places its speech bubble from
+ *  this, in percentages, which hold because the scene keeps its aspect ratio. */
+export function pipSpot(W: number, H: number) {
+  const RY = islandRY(W), CX = W / 2, CY = H - RY - 10, RX = W / 2 - 14;
+  const size = Math.min(H * 0.36, 112);
+  return { x: CX - RX * 0.8, y: CY + RY * 0.28, size };
+}
+
+/** A tree planted today is still young: it fills out over its first two days, so the forest
+ *  visibly changes from one visit to the next instead of every tree arriving full grown. */
+const AGE_FULL_MS = 2 * 86_400_000;
+const ageGrowth = (started: number) => Math.min(1, 0.74 + 0.26 * Math.max(0, Date.now() - started) / AGE_FULL_MS);
 export type Arrange = { selected: number | null; onSelect: (id: number) => void; onPlace: (x: number, y: number) => void };
 
-export function Forest({ sessions, seed, onPick, compact, animate, label, sky = 'day', weather, width = 400, height = 230, rainbow, ground, arrange }: {
+export function Forest({ sessions, seed, onPick, compact, animate, label, sky = 'day', weather, width = 400, height = 230, rainbow, ground, arrange, pip }: {
   sessions: SessionRow[]; seed: number; onPick?: (s: SessionRow) => void; compact?: boolean; animate?: boolean; label?: string; sky?: Sky; weather?: Weather;
   width?: number; height?: number; rainbow?: boolean;
+  /** Pip on the island (Today, Grove). `bump` replays its hop; the tap target is the Pip itself. */
+  pip?: { mood: PipMood; bump?: boolean; onTap?: () => void };
   /** The real ground: dry after a dry spell, puddled after rain (components/weather.ts). */
   ground?: Ground | null;
   /** Arranging: tap a tree to pick it up, tap the ground to plant it there. */
   arrange?: Arrange;
 }) {
   const alive = !compact || animate;
-  const W = width, H = height, CX = W / 2, CY = H - 54, RX = W / 2 - 14;
+  const W = width, H = height, RY = islandRY(W), CX = W / 2, CY = H - RY - 10, RX = W / 2 - 14;
   const list = [...sessions].sort((a, b) => a.started - b.started);
   const grown = list.filter((x) => x.status === 'completed').length;
   const wx = weather ?? forestWeather(grown, list.length - grown, new Date().getMonth(), seed, sky === 'night');
@@ -164,7 +194,7 @@ export function Forest({ sessions, seed, onPick, compact, animate, label, sky = 
       const depth = 0.72 + 0.42 * ((p.y - (CY - RY)) / (2 * RY));
       const dead = s.status !== 'completed';
       const size = base * depth * (dead ? 0.62 : 0.78 + 0.32 * Math.min(1, s.minutes / 90));
-      return { s, i, x: p.x, y: p.y, size, dead };
+      return { s, i, x: p.x, y: p.y, size, dead, growth: dead ? 1 : ageGrowth(s.started) };
     })
     .sort((a, b) => a.y - b.y);
   const r = rng(seed ^ 0x5bd1e995);
@@ -175,6 +205,11 @@ export function Forest({ sessions, seed, onPick, compact, animate, label, sky = 
   const flowers = compact ? [] : Array.from({ length: Math.min(18, grown * 2) }, (_, i) => {
     const a = r() * Math.PI * 2, m = Math.sqrt(r());
     return { x: CX + Math.cos(a) * m * RX * 0.9, y: CY + Math.sin(a) * m * RY * 0.82, c: ['#FFD15C', '#FF8DB4', '#FFFFFF', '#BFA3FF'][i % 4] };
+  });
+  // Bushes and stones so a week with one tree is still a place, not a flat lawn.
+  const bushes = compact ? [] : Array.from({ length: 5 }, (_, i) => {
+    const a = r() * Math.PI * 2, m = 0.55 + r() * 0.4;
+    return { x: CX + Math.cos(a) * m * RX * 0.9, y: CY + Math.sin(a) * m * RY * 0.8, k: 0.7 + r() * 0.6, stone: i % 2 === 1 };
   });
   const [g1, g2, g3] = GROUND[sky];
   const day = sky !== 'night';
@@ -221,7 +256,21 @@ export function Forest({ sessions, seed, onPick, compact, animate, label, sky = 
         <path key={i} d={`M${t.x - 2} ${t.y} l 1 -4 M${t.x} ${t.y} l 0 -5 M${t.x + 2} ${t.y} l -1 -4`} stroke={tuftColor} stroke-width="1.1" stroke-linecap="round" />
       ))}
       {flowers.map((f, i) => <circle key={'f' + i} cx={f.x} cy={f.y} r="1.6" fill={f.c} />)}
-      {placed.map(({ s, i, x, y, size, dead }) => (
+      {bushes.map((b, i) => b.stone ? (
+        <g key={'st' + i}>
+          <ellipse cx={b.x} cy={b.y} rx={7 * b.k} ry={3.6 * b.k} fill={day ? '#8C9390' : '#3F4847'} />
+          <ellipse cx={b.x - 2 * b.k} cy={b.y - 1.2 * b.k} rx={3.6 * b.k} ry={1.5 * b.k} fill="#fff" opacity=".18" />
+        </g>
+      ) : (
+        <g key={'bu' + i}>
+          <ellipse cx={b.x} cy={b.y + 1} rx={10 * b.k} ry={3 * b.k} fill="#000" opacity=".16" />
+          <ellipse cx={b.x - 4 * b.k} cy={b.y - 3 * b.k} rx={6 * b.k} ry={5 * b.k} fill={BUSH[sky][0]} />
+          <ellipse cx={b.x + 4 * b.k} cy={b.y - 4 * b.k} rx={7 * b.k} ry={6 * b.k} fill={BUSH[sky][1]} />
+          <ellipse cx={b.x + 1 * b.k} cy={b.y - 7 * b.k} rx={4.5 * b.k} ry={3.6 * b.k} fill={BUSH[sky][2]} />
+          {day && grown > 0 && <circle cx={b.x + 5 * b.k} cy={b.y - 6 * b.k} r={1.4 * b.k} fill={['#FFD15C', '#FF8DB4', '#FFFFFF'][i % 3]} />}
+        </g>
+      ))}
+      {placed.map(({ s, i, x, y, size, dead, growth }) => (
         <g key={s.id} class={`forest-tree ${arrange?.selected === s.id ? 'picked' : ''}`} style={{ animationDelay: `${Math.min(1.2, i * 0.045)}s` }} onClick={() => (arrange ? arrange.onSelect(s.id) : onPick?.(s))}>
           {arrange?.selected === s.id && <ellipse cx={x} cy={y + 1} rx={size * 0.32} ry={size * 0.09} fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-dasharray="3 3" />}
           <title>{s.label || (dead ? 'Withered' : `${s.minutes} min`)}</title>
@@ -229,7 +278,7 @@ export function Forest({ sessions, seed, onPick, compact, animate, label, sky = 
             {dead ? <Stump /> : (
               // Each tree on its own clock and tempo, so the grove moves like wind, not in step.
               <g class={alive ? 'sway' : undefined} style={{ animationDelay: `${-((s.id * 1.7) % 9)}s`, '--tempo': (0.82 + (s.id % 5) * 0.11).toFixed(2) } as any}>
-                <TreeShape seed={s.seed} species={s.species} minutes={s.minutes} />
+                <TreeShape seed={s.seed} species={s.species} minutes={s.minutes} growth={growth} />
               </g>
             )}
           </g>
@@ -249,6 +298,14 @@ export function Forest({ sessions, seed, onPick, compact, animate, label, sky = 
           <Butterfly x={CX + 60} y={CY - 56} color="#A78BFA" delay={-3} />
         </>
       )}
+      {pip && !compact && (() => {
+        const sp = pipSpot(W, H);
+        return (
+          <g class={`scene-pip ${pip.bump ? 'boing' : ''}`} transform={`translate(${sp.x - sp.size / 2} ${sp.y - sp.size * 0.93})`} onClick={pip.onTap} style={{ cursor: pip.onTap ? 'pointer' : undefined }}>
+            <Pip mood={pip.mood} size={sp.size} />
+          </g>
+        );
+      })()}
       {list.length === 0 && !compact && (
         <text x={CX} y={CY + 4} text-anchor="middle" fill="#E9ECF4" opacity=".75" font-size="12" font-weight="700" font-family="Manrope, system-ui">No trees yet this week</text>
       )}

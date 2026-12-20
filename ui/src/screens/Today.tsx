@@ -2,19 +2,23 @@ import { useEffect, useState } from 'preact/hooks';
 import { act, api, apiCached, serverNow, state } from '../api';
 import { haptic } from '../bridge';
 import { go } from '../nav';
-import { Button, Count, Empty, Icon, Meter, Panel, useNow } from '../components/ui';
-import { Gloop, PipSays, gloopLevel, pipFor } from '../components/Pip';
+import { Count, Icon, useNow } from '../components/ui';
+import { Gloop, gloopLevel, pipFor } from '../components/Pip';
 import { Tree } from '../components/Tree';
-import { Forest, tierOf } from '../components/Forest';
+import { Forest, pipSpot, tierOf } from '../components/Forest';
 import { skyFor, type Weather } from '../components/Scene';
 import { NextStep } from '../components/Coach';
 import { festivalOn } from '../components/season';
 import { WEATHER_LABEL, live } from '../components/weather';
-import { clock, cls, currentPhase, dur, quietActive, reelTotal, swatch, targetInfo } from '../lib';
+import { clock, cls, currentPhase, dur, reelTotal, when } from '../lib';
 import type { SessionRow } from '../types';
-import { TaskRow } from './Tasks';
-import { BreakCard } from './Rewards';
-import { QuestRow, weekOf, weekSeed } from './Grove';
+import { weekOf, weekSeed } from './Grove';
+import { celebrate } from '../fx';
+import { useWidth } from '../components/charts';
+
+// Today fits on one screen: the day's numbers, Pip in this week's forest, what to do next, and
+// two small tiles. Free time, quests and app limits used to be cards here too, and the page read
+// as a dashboard to scroll through; they live in Rewards and Limits, one tap away.
 
 function greeting(h = new Date().getHours()) {
   return h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
@@ -22,10 +26,10 @@ function greeting(h = new Date().getHours()) {
 
 /** Today's weather over your week's forest: how the day is going, at a glance. */
 function todaysWeather(lockdown: boolean, reelsOut: boolean, focusMin: number, goal: number): { w: Weather; mood: string; rainbow: boolean } {
-  if (lockdown) return { w: 'storm', mood: 'Storm: a lockdown is on until a 25-minute session clears it.', rainbow: false };
-  if (reelsOut) return { w: 'rain', mood: 'Rain: the reel limit is used up until midnight.', rainbow: false };
-  if (goal > 0 && focusMin >= goal) return { w: 'clear', mood: 'Focus goal done. Enjoy the rainbow.', rainbow: true };
-  if (focusMin > 0) return { w: 'clear', mood: `${focusMin} focused minutes so far today.`, rainbow: false };
+  if (lockdown) return { w: 'storm', mood: 'A storm: one 25-minute session clears the lockdown.', rainbow: false };
+  if (reelsOut) return { w: 'rain', mood: 'Rain: the reels are used up until midnight.', rainbow: false };
+  if (goal > 0 && focusMin >= goal) return { w: 'clear', mood: 'Focus goal done. Enjoy the rainbow!', rainbow: true };
+  if (focusMin > 0) return { w: 'clear', mood: `${focusMin} focused minutes so far. The sky is clearing.`, rainbow: false };
   return { w: 'cloudy', mood: 'Overcast. Plant a tree to clear the sky.', rainbow: false };
 }
 
@@ -48,11 +52,36 @@ export function Today() {
   const wx = todaysWeather(e.lockdown.active, left === 0, focusMin, s.rules.dailyFocusGoal);
   const wide = innerWidth >= 760;
   const lw = live.value;
-  // Pip's lines change with the hour, not with every second's tick: keyed on the hour so a
-  // tapped-through line isn't reset under the thumb once a second.
   const hour = new Date(now).getHours();
   const pip = pipFor(s, new Date(now));
   const lines = e.focus ? pip.lines : [...pip.lines, wx.mood];
+
+  // Pip's line and hop. Keyed on mood and hour, not the clock, so a tapped-through line isn't
+  // reset under the thumb once a second.
+  const [li, setLi] = useState(0);
+  const [bump, setBump] = useState(0);
+  useEffect(() => setLi(0), [pip.mood, hour]);
+  useEffect(() => {
+    if (!bump) return;
+    const t = setTimeout(() => setBump(0), 650);
+    return () => clearTimeout(t);
+  }, [bump]);
+  const tapPip = () => {
+    haptic('tap');
+    setBump(Date.now());
+    setLi((i) => i + 1);
+  };
+
+  // The stage takes the height the rest of the page leaves (about 440px of header, coach and
+  // tiles), up to 520px. Its units stay 270 tall and the width follows the real box, so a tall
+  // desktop window gets a bigger forest instead of the same strip over empty space, and a
+  // 768px laptop still fits the whole page.
+  const [stageRef, stageW] = useWidth(320);
+  const pxH = Math.max(240, Math.min(520, innerHeight - 440));
+  const H = wide ? 270 : 262;
+  const W = wide ? Math.round(Math.max(560, Math.min(1100, (H * (stageW || 1000)) / pxH))) : 420;
+  const sp = pipSpot(W, H);
+  const line = lines[li % lines.length];
 
   return (
     <div class="page today">
@@ -69,30 +98,32 @@ export function Today() {
         </div>
       </header>
 
-      <section class="stage">
+      <div class="stage" ref={stageRef}>
         <Forest
           sessions={mine} seed={weekSeed(wk)} sky={skyFor(new Date(now))} weather={lw ? lw.weather : wx.w} rainbow={wx.rainbow && (!lw || lw.weather === 'clear')}
           ground={lw ? { dryness: lw.dryness, wet: lw.wet, wind: lw.wind, snow: lw.weather === 'snow' } : null}
-          width={wide ? 760 : 420} height={wide ? 270 : 320} onPick={() => go('grove')}
+          width={W} height={H} onPick={() => go('grove')}
           label={`This week's forest: ${grown} trees. ${wx.mood}`}
+          pip={{ mood: pip.mood, bump: bump > 0, onTap: tapPip }}
         />
         <div class="stage-wx">
           {lw && <span>{lw.temp}° {WEATHER_LABEL[lw.weather].toLowerCase()}{lw.place ? ` in ${lw.place}` : ''}</span>}
           <span><Icon name="grove" size={13} /> {grown} {grown === 1 ? 'tree' : 'trees'} · {tierOf(grown).name.toLowerCase()}</span>
         </div>
-        <div class="stage-pip">
-          <PipSays key={pip.mood + hour} mood={pip.mood} lines={lines} size={wide ? 104 : 88} />
+        <button
+          key={li + pip.mood} type="button" class="bubble stage-bubble" aria-live="polite" onClick={tapPip}
+          style={{ left: `${((sp.x + sp.size * 0.4) / W) * 100}%`, bottom: `${((H - (sp.y - sp.size * 0.78)) / H) * 100}%` }}
+        >
+          {line}
+        </button>
+      </div>
+
+      <div class="today-main">
+        {e.focus ? <FocusCard now={sn} /> : <NextStep />}
+        <div class="today-tiles">
+          <ReelsTile total={total} limit={limit} left={left} />
+          <UpNextTile />
         </div>
-      </section>
-
-      {e.focus ? <FocusCard now={sn} /> : <NextStep />}
-
-      <div class="today-grid">
-        <ReelsCard total={total} limit={limit} left={left} now={now} />
-        <BreakCard compact />
-        <UpNext />
-        <QuestsCard />
-        <LimitsCard now={now} />
       </div>
 
       {s.pending && (
@@ -104,128 +135,74 @@ export function Today() {
 
 function FocusCard({ now }: { now: number }) {
   const s = state.value!;
-  const f = s.enforce.focus;
-  const goal = s.rules.dailyFocusGoal;
-  const done = s.today.focusMin;
-  const [busy, setBusy] = useState(false);
-  if (f) {
-    const phase = currentPhase(s.enforce, now);
-    return (
-      <Panel class="focus-card live" title={phase?.kind === 'break' ? 'On a break' : 'Growing'} action={<button class="link small" onClick={() => go('focus')}>Open</button>}>
-        <button class="focus-mini-btn" onClick={() => go('focus')}>
-          <Tree live seed={f.seed} species={s.focusSpecies} minutes={Math.max(60, f.workMin * f.cycles)} growth={(now - f.started) / (f.ends - f.started)} size={104} />
-          <div>
-            <strong class="figure">{clock((phase?.end ?? f.ends) - now)}</strong>
-            <span class="muted small">{f.label || (f.mode === 'pomodoro' ? 'Pomodoro' : 'Deep focus')} · distractions blocked everywhere</span>
-          </div>
+  const f = s.enforce.focus!;
+  const phase = currentPhase(s.enforce, now);
+  return (
+    <button class="panel focus-card live" onClick={() => go('focus')}>
+      <Tree live seed={f.seed} species={s.focusSpecies} minutes={Math.max(60, f.workMin * f.cycles)} growth={(now - f.started) / (f.ends - f.started)} size={96} />
+      <span class="grow">
+        <span class="eyebrow">{phase?.kind === 'break' ? 'On a break' : 'Growing'}</span>
+        <strong class="figure">{clock((phase?.end ?? f.ends) - now)}</strong>
+        <span class="muted small block">{f.label || (f.mode === 'pomodoro' ? 'Pomodoro' : 'Deep focus')} · distractions blocked everywhere</span>
+      </span>
+      <Icon name="chevR" size={18} class="chev" />
+    </button>
+  );
+}
+
+function ReelsTile({ total, limit, left }: { total: number; limit: number | null; left: number | null }) {
+  const s = state.value!;
+  const reels5 = s.shop.find((x) => x.id === 'reels5');
+  const out = left === 0;
+  return (
+    <div class={cls('panel tile', out && 'panel-ember')}>
+      <button class="tile-main" onClick={() => go('limits')} aria-label={`${total} reels today${limit !== null ? ` of ${limit}` : ''}`}>
+        <Gloop level={gloopLevel(total, limit)} size={64} />
+        <span class="grow">
+          <span class="eyebrow">Reels</span>
+          <span class="tile-figure"><Count value={total} /><small>{limit === null ? '' : ` / ${limit}`}</small></span>
+          <span class="muted small block">{out ? 'Closed till midnight' : left !== null ? `${left} left today` : 'No limit set'}</span>
+        </span>
+      </button>
+      {out && reels5 && (
+        <button class="link small" disabled={!!reels5.disabled || s.wallet.coins < reels5.price} onClick={() => act(() => api('POST', '/shop', { item: 'reels5' }), '+5 reels today')}>
+          +5 for {reels5.price} coins
         </button>
-      </Panel>
-    );
-  }
-  const start = async (minutes: number) => {
-    setBusy(true);
-    if (await act(() => api('POST', '/focus', { mode: 'focus', minutes, strict: true }))) haptic('success');
-    setBusy(false);
-    go('focus');
+      )}
+    </div>
+  );
+}
+
+function UpNextTile() {
+  const s = state.value!;
+  const open = s.tasks.filter((t) => t.status === 'open' && t.kind !== 'exam').sort((a, b) => (a.due || Infinity) - (b.due || Infinity));
+  const t = open[0];
+  const done = async () => {
+    if (!t) return;
+    celebrate();
+    const r = await act(() => api('PATCH', `/tasks/${t.id}`, { status: 'done' }));
+    if (r?.coins > 0) haptic('success');
   };
   return (
-    <Panel class="focus-card" title="Plant a tree" action={<button class="link small" onClick={() => go('focus')}>More options</button>}>
-      <div class="row gap">
-        <Tree class="pop" seed={777 + done} minutes={60} growth={Math.max(0.6, Math.min(1, goal ? done / goal : 1))} size={86} />
-        <div class="grow">
-          <strong class="figure"><Count value={done} /><small> / {goal || '–'} min</small></strong>
-          <span class="muted small">{goal ? (done >= goal ? 'Goal done today' : `${goal - done} min to today's goal`) : 'focused today'}</span>
-          {goal > 0 && <div class="meter mt-s"><div class="meter-fill" style={{ width: `${Math.min(100, (done / goal) * 100)}%`, background: 'var(--good)' }} /></div>}
-        </div>
-      </div>
-      <div class="row gap mt">
-        {[25, 45, 60].map((m) => <Button key={m} small kind={m === 25 ? 'primary' : 'ghost'} icon={m === 25 ? 'play' : undefined} disabled={busy} onClick={() => start(m)}>{m} min</Button>)}
-      </div>
-    </Panel>
-  );
-}
-
-function ReelsCard({ total, limit, left, now }: { total: number; limit: number | null; left: number | null; now: number }) {
-  const s = state.value!;
-  const e = s.enforce;
-  const quiet = quietActive(e, new Date(now));
-  const reels5 = s.shop.find((x) => x.id === 'reels5');
-  return (
-    <Panel title="Reels" tone={left === 0 ? 'ember' : undefined}>
-      <div class="reels-card">
-        <Gloop level={gloopLevel(total, limit)} size={112} />
-        <div class="reels-side">
-          <span class="reels-count"><Count value={total} /><small>{limit === null ? ' reels' : ` / ${limit}`}</small></span>
-          {limit !== null && limit > 0 && <div class="wide"><Meter value={total} max={limit} color="var(--ember)" /></div>}
-          {quiet && e.quiet.blockReels ? <p class="small"><b>Reel-free hours</b> until {e.quiet.to}. Gloop is on a diet.</p>
-            : left === 0 ? <p class="small"><b>Gloop's full.</b> Reels are closed everywhere until midnight.</p>
-            : left !== null ? <p class="small"><b>{left} left</b> today, on every device.</p>
-            : <p class="small">No limit, so Gloop eats freely. <button class="link" onClick={() => go('limits')}>Set one</button></p>}
-          {e.reels.penalty > 0 && <span class="small bad">−{e.reels.penalty} from penalties</span>}
-          {reels5 && limit !== null && (
-            <Button small kind="ghost" icon="coin" disabled={!!reels5.disabled || s.wallet.coins < reels5.price} onClick={() => act(() => api('POST', '/shop', { item: 'reels5' }), '+5 reels today')}>
-              +5 for {reels5.price}
-            </Button>
+    <div class="panel tile">
+      <div class="tile-main">
+        <span class="tile-icon"><Icon name="tasks" size={22} /></span>
+        <span class="grow">
+          <span class="eyebrow">Up next{open.length > 1 ? ` · ${open.length}` : ''}</span>
+          {t ? (
+            <>
+              <b class="tile-title">{t.title}</b>
+              <span class={cls('small block', t.due && t.due < Date.now() ? 'bad' : 'muted')}>{t.due ? when(t.due) : 'No deadline'}</span>
+            </>
+          ) : (
+            <>
+              <b class="tile-title">Nothing due</b>
+              <button class="link small" onClick={() => go('tasks')}>Add a task</button>
+            </>
           )}
-        </div>
+        </span>
+        {t && t.kind === '' && <button class="check tile-check" onClick={done} aria-label={`Mark ${t.title} done`}><Icon name="check" size={16} /></button>}
       </div>
-    </Panel>
-  );
-}
-
-function UpNext() {
-  const s = state.value!;
-  const open = s.tasks.filter((t) => t.status === 'open' && t.kind !== 'exam');
-  return (
-    <Panel title="Up next" action={<button class="link small" onClick={() => go('tasks')}>All tasks</button>}>
-      {open.length === 0 ? (
-        <Empty icon="tasks" title="Nothing due">Add a task with a deadline. On time pays coins and free time.</Empty>
-      ) : (
-        <div class="task-list">{open.slice(0, 3).map((t) => <TaskRow key={t.id} t={t} compact />)}</div>
-      )}
-    </Panel>
-  );
-}
-
-function QuestsCard() {
-  const s = state.value!;
-  const ready = s.quests.filter((q) => q.progress >= q.goal && !q.claimed);
-  const next = s.quests.filter((q) => q.kind === 'daily' && !q.claimed && q.progress < q.goal);
-  const show = [...ready, ...next].slice(0, 2);
-  return (
-    <Panel title="Quests" action={<button class="link small" onClick={() => go('rewards')}>All</button>}>
-      {show.length ? <div class="quest-list">{show.map((q) => <QuestRow key={q.id} q={q} />)}</div> : <Empty icon="gift" title="All claimed">New quests at midnight.</Empty>}
-    </Panel>
-  );
-}
-
-function LimitsCard({ now }: { now: number }) {
-  const e = state.value!.enforce;
-  if (!e.limits.length) {
-    return (
-      <Panel title="App limits">
-        <Empty icon="limits" title="No app limits">One budget per app, shared by every device.</Empty>
-        <Button small kind="ghost" icon="plus" onClick={() => go('limits')}>Add one</Button>
-      </Panel>
-    );
-  }
-  return (
-    <Panel title="App limits" action={e.passUntil > now ? <span class="tag good">Break · {clock(e.passUntil - now)}</span> : <button class="link small" onClick={() => go('limits')}>Edit</button>}>
-      <div class="limit-list">
-        {e.limits.slice(0, 4).map((l) => {
-          const used = l.others + l.mine;
-          const t = targetInfo(l.target);
-          return (
-            <div class="limit-row" key={l.target}>
-              <div class="row between">
-                <span><i class="dot" style={{ background: swatch(l.target) }} />{t.name}</span>
-                <span class={cls('small', used >= l.minutes * 60 ? 'bad' : 'muted')}>{dur(used)} / {dur(l.minutes * 60)}</span>
-              </div>
-              <Meter value={used} max={l.minutes * 60} color={swatch(l.target)} />
-            </div>
-          );
-        })}
-      </div>
-    </Panel>
+    </div>
   );
 }

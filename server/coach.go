@@ -133,6 +133,12 @@ const checkpointWindowMs = 30 * 60 * 1000
 // Recommended session lengths, shortest first. 240 is focusStart's ceiling.
 var sessionSizes = []int{25, 45, 60, 90, 120, 180}
 
+// maxSuggest caps what the coach asks for in one go, and what it starts by itself after a miss.
+// It used to size a session to the whole deficit, push a bad week to two or three hours, and
+// auto-start up to two hours of strict focus; a "Start 2h" button read as a punishment, not a
+// plan, and people closed the app instead. Two 25s beat one 90 nobody starts.
+const maxSuggest = 45
+
 func coachGoal(u *User) (int, bool) {
 	if u.Rules.DailyFocusGoal > 0 {
 		return u.Rules.DailyFocusGoal, true
@@ -407,7 +413,8 @@ func (s *Server) coach(u *User, e Enforce, w Wallet) Coach {
 		weekNote = fmt.Sprintf(" Your last week scored %d out of 100.", c.WeekScore)
 	}
 	focusAct := func(m int, label string) CoachAction {
-		return CoachAction{Kind: "focus", Minutes: min(240, m), Label: label}
+		m = gentle(m)
+		return CoachAction{Kind: "focus", Minutes: m, Label: label}
 	}
 	var overdueID int64
 	var overdueTitle string
@@ -429,7 +436,7 @@ func (s *Server) coach(u *User, e Enforce, w Wallet) Coach {
 		c.Mood = "behind"
 		c.Headline = "Finish what's overdue first."
 		c.Detail = fmt.Sprintf("%q is past its deadline. Put a session on it now.", overdueTitle)
-		c.Action = CoachAction{Kind: "task", Minutes: 45, TaskID: overdueID, Label: "Focus on it"}
+		c.Action = CoachAction{Kind: "task", Minutes: 25, TaskID: overdueID, Label: "Focus on it"}
 	case focus >= goal:
 		c.Mood = "done"
 		c.Headline = "Goal done. The rest of the day is yours."
@@ -455,19 +462,10 @@ func (s *Server) coach(u *User, e Enforce, w Wallet) Coach {
 			c.Action = focusAct(sizeFor(max(25, min(60, goal-focus))), "Get further ahead")
 			break
 		}
-		m := sizeFor(deficit)
-		if c.WeekScore >= 0 && c.WeekScore < 45 && now.Hour() < 14 {
-			m = max(m, 120) // a bad week gets a real block, not another 25 minutes
-		}
-		if c.WeekScore >= 0 && c.WeekScore < 25 && now.Hour() < 12 {
-			m = max(m, 180)
-		}
-		if c.Distracting > 2*3600 {
-			m = max(m, 60)
-		}
+		m := gentle(sizeFor(deficit))
 		if left <= deficit+10 {
 			c.Mood = "behind"
-			c.Headline = fmt.Sprintf("Start now: %d minutes needed by %s.", deficit, when)
+			c.Headline = fmt.Sprintf("A short session now keeps you on pace for %s.", when)
 		} else {
 			c.Mood = "onTrack"
 			c.Headline = fmt.Sprintf("Next checkpoint at %s: %d minutes to go.", when, deficit)
@@ -481,19 +479,29 @@ func (s *Server) coach(u *User, e Enforce, w Wallet) Coach {
 		}
 		c.Action = focusAct(m, fmt.Sprintf("Start %s", sizeLabel(m)))
 		if len(exams) > 0 {
-			c.Action = CoachAction{Kind: "task", Minutes: min(240, m), TaskID: exams[0].ID, Label: "Study for " + exams[0].Title}
+			c.Action = CoachAction{Kind: "task", Minutes: m, TaskID: exams[0].ID, Label: "Study for " + exams[0].Title}
 		}
 	default:
 		rem := goal - focus
 		c.Mood = "behind"
 		c.Headline = fmt.Sprintf("%d minutes left on today's goal.", rem)
 		c.Detail = "The last checkpoint has passed. Close the day out before midnight." + weekNote
-		c.Action = focusAct(sizeFor(rem), fmt.Sprintf("Start %s", sizeLabel(sizeFor(rem))))
+		m := gentle(rem)
+		c.Action = focusAct(m, fmt.Sprintf("Start %s", sizeLabel(m)))
 	}
 	if !set && c.Mood != "locked" && c.Mood != "focusing" {
 		c.Detail += " Set a daily focus goal in Limits and the coach holds you to it."
 	}
 	return c
+}
+
+// gentle turns a session the coach wants into one a person will start: 25 minutes for a small
+// gap, [maxSuggest] for anything bigger. The rest of the gap is the next one.
+func gentle(m int) int {
+	if m <= 25 {
+		return 25
+	}
+	return maxSuggest
 }
 
 func sizeLabel(m int) string {
@@ -548,7 +556,7 @@ func (s *Server) currentMiss(u *User) *miss {
 		u.ID, u.dayStart(u.today()), nowMs()).Scan(&id, &title, &due, &est, &done)
 	if err == nil && (m == nil || due > m.ts) {
 		m = &miss{ts: due, ref: fmt.Sprintf("task:%d", id), what: title, taskID: id,
-			mins: clampInt(roundUp5(est*25-done), 25, 60)}
+			mins: clampInt(roundUp5(est*25-done), 25, maxSuggest)}
 	}
 	return m
 }
@@ -559,7 +567,8 @@ func (s *Server) sessionSince(u *User, ts int64) bool {
 	return n > 0
 }
 
-// catchUp is how long a session should be to get back to the checkpoint that was missed.
+// catchUp is how long a session should be to get back toward the checkpoint that was missed:
+// the gap, but never past [maxSuggest], since the coach may start it by itself.
 func (s *Server) catchUp(u *User, ref string) int {
 	goal, _, _ := s.dayGoal(u)
 	_, at, _ := strings.Cut(ref, "@")
@@ -570,7 +579,7 @@ func (s *Server) catchUp(u *User, ref string) int {
 		}
 	}
 	need := roundUp5(int(math.Ceil(float64(goal) * share)))
-	return clampInt(roundUp5(need-s.liveFocus(u)), 25, 120)
+	return clampInt(roundUp5(need-s.liveFocus(u)), 25, maxSuggest)
 }
 
 // awake: the coach doesn't start sessions at night, when a deadline set for midnight or an
@@ -643,18 +652,18 @@ func (s *Server) nudge(u *User, f *FocusState) *Nudge {
 		verb = fmt.Sprintf("“%s” is overdue", m.what)
 	}
 	if !u.Rules.Penalties.AutoFocus {
-		return &Nudge{ID: "miss:" + m.ref, Level: 1, Title: "You need to focus",
-			Body: fmt.Sprintf("%s. %d minutes of focus now gets you back on pace.", verb, m.mins)}
+		return &Nudge{ID: "miss:" + m.ref, Level: 1, Title: "Time to focus",
+			Body: fmt.Sprintf("%s. %d minutes of focus now helps you catch up.", verb, m.mins)}
 	}
 	at := m.ts + autoFocusDelayMs
 	if !awake(u) {
-		return &Nudge{ID: "miss:" + m.ref, Level: 1, Title: "You need to focus",
+		return &Nudge{ID: "miss:" + m.ref, Level: 1, Title: "Time to focus",
 			Body: fmt.Sprintf("%s. Start %d minutes of focus.", verb, m.mins)}
 	}
 	if now >= m.ts+warnAgainMs {
-		return &Nudge{ID: "last:" + m.ref, Level: 2, At: at, Title: "Last warning",
+		return &Nudge{ID: "last:" + m.ref, Level: 2, At: at, Title: "Last reminder",
 			Body: fmt.Sprintf("%s and nothing's started. At %s Canopy starts %d minutes of strict focus for you.", verb, clockAt(at), m.mins)}
 	}
-	return &Nudge{ID: "miss:" + m.ref, Level: 1, At: at, Title: "Warning: you need to focus",
+	return &Nudge{ID: "miss:" + m.ref, Level: 1, At: at, Title: "Time to focus",
 		Body: fmt.Sprintf("%s. Start %d minutes now. If nothing's started by %s, Canopy starts it for you.", verb, m.mins, clockAt(at))}
 }

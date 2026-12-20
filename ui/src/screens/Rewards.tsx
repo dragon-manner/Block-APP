@@ -7,6 +7,7 @@ import type { Achievement, Wish } from '../types';
 import { ChestCard, WishJar, WishList, WishSheet, rupees } from '../components/Wishes';
 import { Tree } from '../components/Tree';
 import { ago, clock, cls, plural } from '../lib';
+import { celebrate } from '../fx';
 import { ACCENTS, applyAccent, currentAccent } from './accent';
 import { QuestRow } from './Grove';
 
@@ -106,24 +107,30 @@ function Trophy({ a, onOpen, showProgress }: { a: Achievement; onOpen: (a: Achie
   );
 }
 
+/** Rewards, simplest first: where you stand (level, coins, free time, streak), what you can
+ *  collect today, what you're saving for, then what to spend on. The full trophy case and the
+ *  earn/lose table are a tap away instead of on the page: with all of them open it was a
+ *  five-screen scroll that read as a spreadsheet, and people stopped at the jar. */
 export function Rewards() {
   const s = state.value!;
   const w = s.wallet;
-  const [ledger, setLedger] = useState<Entry[]>([]);
+  const [ledger, setLedger] = useState<Entry[] | null>(null);
   const [accent, setAccent] = useState(currentAccent());
   const [questTab, setQuestTab] = useState<'daily' | 'weekly'>('daily');
   const [shopTab, setShopTab] = useState<'seeds' | 'protect' | 'themes'>('seeds');
   const [group, setGroup] = useState('all');
   const [open, setOpen] = useState<Achievement | null>(null);
-  // A phone shows a row or two of the case; 67 medals in one column was a very long scroll.
-  const [everything, setEverything] = useState(innerWidth >= 760);
+  const [allTrophies, setAllTrophies] = useState(false);
+  const [how, setHow] = useState(false);
   const [moreHistory, setMoreHistory] = useState(false);
   const [wishOpen, setWishOpen] = useState(false);
   const [editing, setEditing] = useState<Wish | null>(null);
   const addWish = () => { setEditing(null); setWishOpen(true); };
+  // The history is only fetched once "How rewards work" is open; nobody needed it to load the page.
   useEffect(() => {
+    if (!how) return;
     api('GET', '/ledger').then((d) => setLedger(d.entries)).catch(() => {});
-  }, [w.coins, w.xp, w.breaks, w.jar]);
+  }, [how, w.coins, w.xp, w.breaks, w.jar]);
 
   const progress = (w.xp - w.levelFloor) / Math.max(1, w.levelNext - w.levelFloor);
   const seeds = s.shop.filter((x) => x.kind === 'seed');
@@ -132,36 +139,28 @@ export function Rewards() {
   const p = s.rules.penalties;
   const m = w.offences;
   const buy = async (id: string, name: string) => {
-    if (await act(() => api('POST', '/shop', { item: id }), `${name}: done`)) haptic('success');
+    if (await act(() => api('POST', '/shop', { item: id }), `${name}: done`)) celebrate();
   };
   const quests = s.quests.filter((q) => q.kind === questTab);
   const ready = (k: string) => s.quests.filter((q) => q.kind === k && q.progress >= q.goal && !q.claimed).length;
   const ach = s.achievements ?? [];
   const got = ach.filter((a) => a.unlocked > 0);
-  const recent = [...got].sort((a, b) => b.unlocked - a.unlocked).slice(0, 10);
-  const next = ach.filter((a) => !a.unlocked && a.progress > 0).sort((a, b) => b.progress / b.goal - a.progress / a.goal || a.tier - b.tier).slice(0, 4);
+  const recent = [...got].sort((a, b) => b.unlocked - a.unlocked).slice(0, 8);
+  const next = ach.filter((a) => !a.unlocked && a.progress > 0).sort((a, b) => b.progress / b.goal - a.progress / a.goal || a.tier - b.tier).slice(0, 3);
   const shown = ach.filter((a) => group === 'all' || a.group === group).sort((a, b) => (b.unlocked ? 1 : 0) - (a.unlocked ? 1 : 0) || a.tier - b.tier || a.goal - b.goal);
 
   return (
-    <div class="page">
-      <PageHead title="Rewards" sub="Do the work, the rest happens on its own: the jar fills toward what you want, trophies unlock, quests pay out. Misses cost." />
-
-      <WishJar onAdd={addWish} />
-      <WishList onAdd={addWish} onEdit={(x) => { setEditing(x); setWishOpen(true); }} />
-      <WishSheet open={wishOpen} wish={editing} onClose={() => setWishOpen(false)} />
-      <div class="grid-2">
-        <ChestCard />
-        <BreakCard />
-      </div>
+    <div class="page rewards">
+      <PageHead title="Rewards" sub="Focus and finished work pay out on their own. Here's what you've earned and what it buys." />
 
       <section class="panel level-hero">
-        <Ring value={w.xp - w.levelFloor} max={Math.max(1, w.levelNext - w.levelFloor)} size={132} stroke={11} color="var(--lime)">
+        <Ring value={w.xp - w.levelFloor} max={Math.max(1, w.levelNext - w.levelFloor)} size={innerWidth < 640 ? 104 : 124} stroke={11} color="var(--lime)">
           <span>LEVEL</span>
           <b><Count value={w.level} /></b>
         </Ring>
         <div style={{ minWidth: 0, width: '100%' }}>
           <h2>{Math.round(progress * 100)}% to level {w.level + 1}</h2>
-          <p class="muted">{w.levelNext - w.xp} XP to go. {nextUnlock ? `Level ${nextUnlock.level} unlocks the ${nextUnlock.name}.` : 'Every level-locked tree is yours.'}</p>
+          <p class="muted">{w.levelNext - w.xp} XP to go.{nextUnlock ? ` Level ${nextUnlock.level} unlocks the ${nextUnlock.name}.` : ''}</p>
           <div class="wallet-row">
             <div><b><Count value={w.coins} /></b><span><Icon name="coin" size={13} /> coins</span></div>
             <div><b><Count value={w.breaks} /></b><span><Icon name="coffee" size={13} /> min free</span></div>
@@ -170,99 +169,22 @@ export function Rewards() {
         </div>
       </section>
 
-      <Panel>
-        <div class="trophy-head">
-          <div>
-            <h3 style={{ fontFamily: 'var(--display)', fontSize: 17, fontWeight: 600 }}>Trophies</h3>
-            <div class="trophy-count"><b>{got.length}</b><span class="muted">of {ach.length}</span></div>
-          </div>
-          <div class="tier-dots">{TIERS.slice(1).map((t, i) => <span key={t.name}><i style={{ background: t.color }} />{ach.filter((a) => a.tier === i + 1 && a.unlocked).length}/{ach.filter((a) => a.tier === i + 1).length}</span>)}</div>
-        </div>
-        {recent.length > 0 && (
-          <>
-            <div class="sub-head">Latest</div>
-            <div class="shelf">{recent.map((a, i) => <div key={a.id} style={{ animationDelay: `${i * 0.04}s` }}><Trophy a={a} onOpen={setOpen} /></div>)}</div>
-          </>
-        )}
-        {next.length > 0 && (
-          <>
-            <div class="sub-head">Almost there</div>
-            <div class="next-list">
-              {next.map((a) => (
-                <button key={a.id} class="next-ach" onClick={() => setOpen(a)} style={{ textAlign: 'left' }}>
-                  <Medal tier={a.tier} group={a.group} locked size={46} />
-                  <span style={{ minWidth: 0 }}>
-                    <b>{a.title}</b>
-                    <div class="meter"><div class="meter-fill" style={{ width: `${(a.progress / a.goal) * 100}%`, background: TIERS[a.tier].color }} /></div>
-                  </span>
-                  <span class="reward"><span>{a.progress}/{a.goal}</span></span>
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-        <div class="sub-head">All trophies</div>
-        <Chips options={GROUPS} value={group} onChange={setGroup} />
-        <div class="trophy-grid mt" key={group}>{(everything ? shown : shown.slice(0, 12)).map((a) => <Trophy key={a.id} a={a} onOpen={setOpen} showProgress />)}</div>
-        {!everything && shown.length > 12 && <Button kind="ghost" class="wide mt" onClick={() => setEverything(true)}>Show all {shown.length}</Button>}
-      </Panel>
-
-      <Sheet open={!!open} onClose={() => setOpen(null)} title="">
-        {open && (
-          <div class="ach-detail" style={{ '--tier': TIERS[open.tier].color } as any}>
-            <Medal tier={open.tier} group={open.group} locked={!open.unlocked} size={104} />
-            <span class="tierword" style={{ color: TIERS[open.tier].color }}>{TIERS[open.tier].name}</span>
-            <h2>{open.title}</h2>
-            <p class="muted">{open.desc}</p>
-            {!open.unlocked && open.goal > 1 && (
-              <div style={{ width: '100%', maxWidth: 320 }}>
-                <div class="meter"><div class="meter-fill" style={{ width: `${(open.progress / open.goal) * 100}%`, background: TIERS[open.tier].color }} /></div>
-                <p class="muted small mt-s">{open.progress} of {open.goal}</p>
-              </div>
-            )}
-            <div class="payout">
-              <span class="tag good"><Icon name="coin" size={12} /> +{open.coins} coins</span>
-              <span class="tag good"><Icon name="coffee" size={12} /> +{open.breaks} min</span>
-              <span class="tag outline">+{open.xp} XP</span>
-            </div>
-            <p class="muted small">{open.unlocked ? `Unlocked ${ago(open.unlocked)}.` : 'Unlocks by itself the moment you get there, on any device.'}</p>
-          </div>
-        )}
-      </Sheet>
-
-      <div>
+      <div class="grid-2">
         <Panel title="Quests" action={
           <Seg options={[{ value: 'daily', label: <>Today{ready('daily') ? <em class="dot-count">{ready('daily')}</em> : null}</> }, { value: 'weekly', label: <>Week{ready('weekly') ? <em class="dot-count">{ready('weekly')}</em> : null}</> }]} value={questTab} onChange={setQuestTab} />
         }>
+          {questTab === 'daily' && <ChestCard bare />}
           <div class="quest-list" key={questTab}>{quests.map((q) => <QuestRow key={q.id} q={q} />)}</div>
         </Panel>
+        <BreakCard />
       </div>
 
-      <Panel title="What pays, what costs" action={<button class="link small" onClick={() => go('limits')}>Change consequences</button>}>
-        <div class="earn-lose">
-          <div class="earn-col">
-            <h4>Earn</h4>
-            <div class="earn-row"><Icon name="focus" size={16} />25 focused minutes<span class="reward"><span>+25</span><span class="good">+5 min</span><span class="gold">₹12</span></span></div>
-            <div class="earn-row"><Icon name="tasks" size={16} />A task on time<span class="reward"><span>+20</span><span class="good">+5 min/pomo</span><span class="gold">₹20+</span></span></div>
-            <div class="earn-row"><Icon name="target" size={16} />A coach checkpoint met<span class="reward"><span>+10</span><span class="good">+5 min</span><span class="gold">₹10</span></span></div>
-            <div class="earn-row"><Icon name="target" size={16} />Daily focus goal<span class="reward"><span>+25</span><span class="good">+10 min</span><span class="gold">₹40</span></span></div>
-            <div class="earn-row"><Icon name="star" size={16} />A clean day<span class="reward"><span>+20</span><span class="good">+10 min</span><span class="gold">₹30</span></span></div>
-            <div class="earn-row"><Icon name="rewards" size={16} />An achievement<span class="reward"><span>+25 to 1,000</span><span class="good">+5 to 60 min</span><span class="gold">up to ₹100</span></span></div>
-          </div>
-          <div class="earn-col lose">
-            <h4>Lose</h4>
-            <div class="earn-row"><Icon name="clock" size={16} />Overdue task<span class="reward"><span class="bad">−{p.overdueCoins * m}</span><span>−{p.overdueReels * m} reels</span><span class="bad">−₹{p.overdueCoins * m}</span></span></div>
-            <div class="earn-row"><Icon name="close" size={16} />Giving up<span class="reward"><span class="bad">−{p.giveUpCoins * m}</span><span>−{p.giveUpReels * m} reels</span><span class="bad">−₹{p.giveUpCoins * m}</span></span></div>
-            {s.rules.dailyFocusGoal > 0 && <div class="earn-row"><Icon name="target" size={16} />Missed focus goal<span class="reward"><span class="bad">−{p.missedGoalCoins * m}</span><span>−{p.missedGoalReels * m} reels</span><span class="bad">−₹{p.missedGoalCoins * m}</span></span></div>}
-            <div class="earn-row"><Icon name="lock" size={16} />Missed checkpoint<span class="reward">{p.coachLockdown && <span class="bad">lockdown</span>}<span class="bad">−₹15</span></span></div>
-            {p.autoFocus && <div class="earn-row"><Icon name="focus" size={16} />Ignore two warnings<span class="reward"><span class="bad">focus starts itself</span></span></div>}
-            {p.breaksLost > 0 && <div class="earn-row"><Icon name="coffee" size={16} />Every miss<span class="reward"><span class="bad">−{p.breaksLost} min</span></span></div>}
-          </div>
-        </div>
-        {m > 1 && <p class="small bad mt-s"><b>Repeat offences this week: the next penalty is ×{m}.</b></p>}
-      </Panel>
+      <WishJar onAdd={addWish}>
+        <WishList bare onAdd={addWish} onEdit={(x) => { setEditing(x); setWishOpen(true); }} />
+      </WishJar>
+      <WishSheet open={wishOpen} wish={editing} onClose={() => setWishOpen(false)} />
 
-      <Panel title="Shop" action={<Seg options={[{ value: 'seeds', label: 'Seeds' }, { value: 'protect', label: 'Protection' }, { value: 'themes', label: 'Themes' }]} value={shopTab} onChange={setShopTab} />}>
+      <Panel title="Shop" action={<Seg options={[{ value: 'seeds', label: 'Seeds' }, { value: 'protect', label: 'Extras' }, { value: 'themes', label: 'Themes' }]} value={shopTab} onChange={setShopTab} />}>
         <div key={shopTab} class="fade-in">
           {shopTab === 'seeds' && (
             <div class="seeds">
@@ -271,7 +193,7 @@ export function Rewards() {
                 const own = !!it.disabled;
                 return (
                   <div class={cls('seed', own && 'owned')} key={it.id} style={{ animationDelay: `${i * 0.03}s` }}>
-                    <Tree seed={(i + 3) * 104729} species={id} minutes={70} size={80} />
+                    <Tree seed={(i + 3) * 104729} species={id} minutes={70} size={72} />
                     <strong>{it.name}</strong>
                     {own ? <span class="tag good"><Icon name="check" size={12} /> Yours</span> : (
                       <Button small kind="ghost" icon="coin" disabled={w.coins < it.price} onClick={() => buy(it.id, it.name)}>{it.price}</Button>
@@ -313,9 +235,87 @@ export function Rewards() {
         </div>
       </Panel>
 
-      <Panel title="History">
+      <Panel title="Trophies" action={<button class="link small" onClick={() => setAllTrophies(true)}>See all {ach.length}</button>}>
+        <div class="trophy-count"><b><Count value={got.length} /></b><span class="muted">of {ach.length} unlocked</span></div>
+        {next.length > 0 && (
+          <>
+            <div class="sub-head">Almost there</div>
+            <div class="next-list">
+              {next.map((a) => (
+                <button key={a.id} class="next-ach" onClick={() => setOpen(a)} style={{ textAlign: 'left' }}>
+                  <Medal tier={a.tier} group={a.group} locked size={46} />
+                  <span style={{ minWidth: 0 }}>
+                    <b>{a.title}</b>
+                    <div class="meter"><div class="meter-fill" style={{ width: `${(a.progress / a.goal) * 100}%`, background: TIERS[a.tier].color }} /></div>
+                  </span>
+                  <span class="reward"><span>{a.progress}/{a.goal}</span></span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        {recent.length > 0 && (
+          <>
+            <div class="sub-head">Latest</div>
+            <div class="shelf">{recent.map((a, i) => <div key={a.id} style={{ animationDelay: `${i * 0.04}s` }}><Trophy a={a} onOpen={setOpen} /></div>)}</div>
+          </>
+        )}
+      </Panel>
+
+      <Sheet open={allTrophies} onClose={() => setAllTrophies(false)} title={`Trophies · ${got.length} of ${ach.length}`}>
+        <Chips options={GROUPS} value={group} onChange={setGroup} />
+        <div class="trophy-grid mt" key={group}>{shown.map((a) => <Trophy key={a.id} a={a} onOpen={(x) => { setAllTrophies(false); setOpen(x); }} showProgress />)}</div>
+      </Sheet>
+
+      <Sheet open={!!open} onClose={() => setOpen(null)} title="">
+        {open && (
+          <div class="ach-detail" style={{ '--tier': TIERS[open.tier].color } as any}>
+            <Medal tier={open.tier} group={open.group} locked={!open.unlocked} size={104} />
+            <span class="tierword" style={{ color: TIERS[open.tier].color }}>{TIERS[open.tier].name}</span>
+            <h2>{open.title}</h2>
+            <p class="muted">{open.desc}</p>
+            {!open.unlocked && open.goal > 1 && (
+              <div style={{ width: '100%', maxWidth: 320 }}>
+                <div class="meter"><div class="meter-fill" style={{ width: `${(open.progress / open.goal) * 100}%`, background: TIERS[open.tier].color }} /></div>
+                <p class="muted small mt-s">{open.progress} of {open.goal}</p>
+              </div>
+            )}
+            <div class="payout">
+              <span class="tag good"><Icon name="coin" size={12} /> +{open.coins} coins</span>
+              <span class="tag good"><Icon name="coffee" size={12} /> +{open.breaks} min</span>
+              <span class="tag outline">+{open.xp} XP</span>
+            </div>
+            <p class="muted small">{open.unlocked ? `Unlocked ${ago(open.unlocked)}.` : 'Unlocks by itself the moment you get there, on any device.'}</p>
+          </div>
+        )}
+      </Sheet>
+
+      <details class="panel how" onToggle={(e) => setHow((e.currentTarget as HTMLDetailsElement).open)}>
+        <summary><span class="grow">How rewards work</span><Icon name="down" size={18} /></summary>
+        <div class="earn-lose mt">
+          <div class="earn-col">
+            <h4>Earn</h4>
+            <div class="earn-row"><Icon name="focus" size={16} />25 focused minutes<span class="reward"><span>+25</span><span class="good">+5 min</span><span class="gold">₹12</span></span></div>
+            <div class="earn-row"><Icon name="tasks" size={16} />A task on time<span class="reward"><span>+20</span><span class="good">+5 min</span><span class="gold">₹20+</span></span></div>
+            <div class="earn-row"><Icon name="target" size={16} />A checkpoint met<span class="reward"><span>+10</span><span class="good">+5 min</span><span class="gold">₹10</span></span></div>
+            <div class="earn-row"><Icon name="target" size={16} />Daily focus goal<span class="reward"><span>+25</span><span class="good">+10 min</span><span class="gold">₹40</span></span></div>
+            <div class="earn-row"><Icon name="star" size={16} />A clean day<span class="reward"><span>+20</span><span class="good">+10 min</span><span class="gold">₹30</span></span></div>
+          </div>
+          <div class="earn-col lose">
+            <h4>Lose</h4>
+            <div class="earn-row"><Icon name="clock" size={16} />Overdue task<span class="reward"><span class="bad">−{p.overdueCoins * m}</span><span>−{p.overdueReels * m} reels</span></span></div>
+            <div class="earn-row"><Icon name="close" size={16} />Giving up<span class="reward"><span class="bad">−{p.giveUpCoins * m}</span><span>−{p.giveUpReels * m} reels</span></span></div>
+            {s.rules.dailyFocusGoal > 0 && <div class="earn-row"><Icon name="target" size={16} />Missed focus goal<span class="reward"><span class="bad">−{p.missedGoalCoins * m}</span><span>−{p.missedGoalReels * m} reels</span></span></div>}
+            <div class="earn-row"><Icon name="lock" size={16} />Missed checkpoint<span class="reward">{p.coachLockdown && <span class="bad">lockdown</span>}<span class="bad">−₹15</span></span></div>
+            {p.autoFocus && <div class="earn-row"><Icon name="focus" size={16} />Ignore two reminders<span class="reward"><span class="bad">focus starts itself</span></span></div>}
+            {p.breaksLost > 0 && <div class="earn-row"><Icon name="coffee" size={16} />Every miss<span class="reward"><span class="bad">−{p.breaksLost} min</span></span></div>}
+          </div>
+        </div>
+        <p class="muted small mt-s">The jar takes back what a miss costs in coins, in rupees. {m > 1 ? <b class="bad">Repeat misses this week: the next one costs ×{m}. </b> : null}<button class="link small" onClick={() => go('limits')}>Change consequences</button></p>
+        <div class="sub-head">History</div>
         <div class="ledger">
-          {ledger.slice(0, moreHistory ? 100 : 10).map((e, i) => (
+          {ledger === null && <p class="muted small">Loading…</p>}
+          {(ledger ?? []).slice(0, moreHistory ? 100 : 8).map((e, i) => (
             <div class="ledger-row" key={i}>
               <span class="grow">{describe(e)}<span class="muted small block">{ago(e.ts)}</span></span>
               <span class="ledger-brk">{e.jar ? <span class={e.jar > 0 ? 'gold' : 'bad'}>{e.jar > 0 ? '+' : '−'}{rupees(Math.abs(e.jar))}</span> : null}{e.jar && e.breaks ? ' · ' : ''}{e.breaks ? `${e.breaks > 0 ? '+' : ''}${e.breaks} min` : ''}</span>
@@ -323,8 +323,8 @@ export function Rewards() {
             </div>
           ))}
         </div>
-        {ledger.length > 10 && <button class="link small mt-s" onClick={() => setMoreHistory(!moreHistory)}>{moreHistory ? 'Show less' : `Show all ${ledger.length}`}</button>}
-      </Panel>
+        {ledger && ledger.length > 8 && <button class="link small mt-s" onClick={() => setMoreHistory(!moreHistory)}>{moreHistory ? 'Show less' : `Show all ${ledger.length}`}</button>}
+      </details>
     </div>
   );
 }
